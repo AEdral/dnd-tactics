@@ -1,0 +1,116 @@
+{
+ "id": "ambush",
+ "name": "Ambush at Hollow Bend",
+ "theme": "forest",
+ "level": 3,
+ "description": "The Triboar Trail bends through a wooded hollow before a narrow bridge. Goblin archers hide among the trees on the ridge, skulkers lurk in the thicket, and their boss waits at the bridge with two wolves. Four level 3 heroes.",
+ "map": {
+  "w": 32,
+  "h": 22,
+  "tiles": [
+   ".....................~~~........",
+   ".....T..T..T.T.......~~~..T.....",
+   "......T...T...TT..T.T~~~...T....",
+   "..................T..~~.......T.",
+   "......T......TTT.....~~...T.T..T",
+   ".....T....T..........~~....T....",
+   "..x..xx...xTTT.xT....~~..T......",
+   ".....T.....x.xxx...x.~~.....x...",
+   "...xx.......x..xxx..T~~..xpxxx..",
+   "............p....xx..~~.,,,,,,,,",
+   ",,,,,,,,,,.........,,==,,,,,,,,,",
+   ",,,,,,,,,,,,,,,,,,,,,==,,,,,,,,,",
+   ",,,,,,,,,,,,,,,,,,,,,==,........",
+   ".......p..,,,,,,,,,..~~.........",
+   "......TTT..T.x.T.Tx..~~..p......",
+   "......T.x..xx........~~..T......",
+   ".........T.TxxxT.T...~~........T",
+   "....T................~~..TT.T...",
+   "...T.....T.....T.T...~~...T.....",
+   "..............T.TT...~~~..T.....",
+   ".....................~~~........",
+   ".....................~~~........"
+  ]
+ },
+ "partySpawns": [
+  [
+   2,
+   10
+  ],
+  [
+   2,
+   11
+  ],
+  [
+   3,
+   10
+  ],
+  [
+   3,
+   11
+  ],
+  [
+   2,
+   12
+  ],
+  [
+   3,
+   12
+  ]
+ ],
+ "enemies": [
+  {
+   "monster": "Goblin",
+   "source": "MM",
+   "x": 15,
+   "y": 6,
+   "name": "Goblin Archer"
+  },
+  {
+   "monster": "Goblin",
+   "source": "MM",
+   "x": 19,
+   "y": 5,
+   "name": "Goblin Archer"
+  },
+  {
+   "monster": "Goblin",
+   "source": "MM",
+   "x": 12,
+   "y": 15,
+   "name": "Goblin Skulker"
+  },
+  {
+   "monster": "Goblin",
+   "source": "MM",
+   "x": 16,
+   "y": 16,
+   "name": "Goblin Skulker"
+  },
+  {
+   "monster": "Goblin Boss",
+   "source": "MM",
+   "x": 25,
+   "y": 11
+  },
+  {
+   "monster": "Wolf",
+   "source": "MM",
+   "x": 26,
+   "y": 9
+  },
+  {
+   "monster": "Wolf",
+   "source": "MM",
+   "x": 26,
+   "y": 13
+  }
+ ],
+ "pregens": [
+  "pregens/brannoc-3.json",
+  "pregens/pip-3.json",
+  "pregens/ilsa-3.json",
+  "pregens/aelar-3.json"
+ ],
+ "light": "bright"
+}

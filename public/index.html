@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D&amp;D Tactics</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="lobby" class="lobby">
+	<div class="lobby__card">
+		<h1>D&amp;D Tactics</h1>
+		<p class="muted">Turn-based 5e combat on a grid, with the rules and data of 5etools.</p>
+		<div class="lobby__cols">
+			<section>
+				<h2>Dungeon Master</h2>
+				<label>Scenario <select id="scenario"></select></label>
+				<p id="scDesc" class="muted small"></p>
+				<button id="create" class="btn btn--primary">Create game</button>
+			</section>
+			<section>
+				<h2>Player</h2>
+				<label>Game code <input id="joinCode" maxlength="6" placeholder="e.g. 4F2A9C"></label>
+				<label>Your name <input id="joinName" maxlength="30" placeholder="Name"></label>
+				<button id="join" class="btn btn--primary">Join game</button>
+			</section>
+		</div>
+		<p id="lobbyErr" class="err"></p>
+	</div>
+</div>
+
+<div id="game" class="game hidden">
+	<header class="top">
+		<div class="top__title"><b id="scName"></b> <span id="roundInfo" class="muted"></span></div>
+		<div class="top__mid" id="turnBanner"></div>
+		<div class="top__right">
+			<span id="roomInfo" class="muted small"></span>
+			<span id="dmTools" class="hidden">
+				<button id="btnInvite" class="btn btn--sm">Copy player link</button>
+				<button id="btnStart" class="btn btn--sm btn--primary">Start combat</button>
+				<button id="btnPause" class="btn btn--sm">Pause AI</button>
+				<span class="undo">
+					<button class="btn btn--sm" data-undo="0" title="Back to the start of the current turn">↶ Turn</button>
+					<button class="btn btn--sm" data-undo="1" title="Back one turn">↶ 1</button>
+					<button class="btn btn--sm" data-undo="2" title="Back two turns">↶ 2</button>
+				</span>
+				<button id="btnSpawn" class="btn btn--sm">Add creature</button>
+				<button id="btnReset" class="btn btn--sm">Reset</button>
+			</span>
+			<label class="btn btn--sm">Import character<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+		</div>
+	</header>
+	<aside class="left">
+		<h3>Initiative</h3>
+		<div id="order" class="order"></div>
+	</aside>
+	<main class="center">
+		<canvas id="map"></canvas>
+		<div id="toast" class="toast hidden"></div>
+		<div id="hint" class="hint"></div>
+		<a id="credit" class="credit hidden" href="https://www.forgotten-adventures.net" target="_blank" rel="noopener">Tokens and map assets: Forgotten Adventures</a>
+	</main>
+	<aside class="right">
+		<div id="actions" class="panel"></div>
+		<div id="info" class="panel"></div>
+		<div class="panel panel--log"><h3>Combat log</h3><div id="log" class="log"></div></div>
+	</aside>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

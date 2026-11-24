@@ -1,0 +1,166 @@
+# D&D Tactics
+
+Turn-based tactical combat with the D&D 5e (2014) rules, in the style of Baldur's Gate, played in the browser.
+Rules data (monsters, spells, items, classes) comes from [5etools](https://5e.tools); characters come from the
+**5etools Characters** extension and are computed by the same rules engine.
+
+## Start
+
+Requires **Node.js 18+** and nothing else (no `npm install`).
+
+```
+node server.js          # or double-click start.bat on Windows
+```
+
+Open <http://localhost:3000>. The first start downloads the 5etools data it needs into `cache/`
+(to use a local copy instead: `DATA_DIR=path/to/5etools-src/data node server.js`).
+
+## Art: tokens and map assets (Forgotten Adventures)
+
+The game can use the tokens and mapmaking assets of [Forgotten Adventures](https://www.forgotten-adventures.net/live-gallery/).
+They are free for personal use but may not be redistributed, so they are **not included**: download them yourself and put
+them in the `assets/` folder (any sub-folders; `assets/` is git-ignored).
+
+1. From the live gallery / *Tokens* download the creature token packs you want (e.g. humanoids, undead, beasts, celestials),
+   and from *Mapmaking* the textures and props (grass, dirt, stone floors, water, wood planks, trees, rocks, pillars,
+   sarcophagi, crates, rubble, bushes, doors, stairs).
+2. Unzip them into `dnd-tactics/assets/` and restart the server (it prints how many images it found).
+
+Monsters, summons and pre-generated heroes get the token whose file name matches their name, using the FA naming
+(`Goblin_Fighter_D1_Sword_Shield`, `Owlbear_A1_Large_Scale130`...): the creature name, its weapons (a goblin with a scimitar
+prefers a sword token), its size and type. Creatures of the same kind get different variants (A1, A2...). The `Large`/`Huge`
+and `ScaleNNN` parts of the file name set how big the token is drawn, so big art overflows its squares as in the VTTs.
+Imported characters keep their own portrait.
+
+The DM, clicking a creature:
+- sees its **stat block** from the 5e manual (only the DM; players see name, HP bar and conditions);
+- **Size**: changes the creature's size category (Tiny → Gargantuan), i.e. the squares it occupies;
+- **Token** slider: resizes only the picture (25%–300%), without changing the rules;
+- **Upload…**: uses your own PNG / JPEG / WebP for that creature (imported characters too), in this game only: the picture is
+  shrunk to 512 px and kept with the game's save (`saves/uploads/<game>/`); **Default** goes back to the original token or portrait;
+- **Token…**: picks another picture; a fixed choice can be saved in `assets/overrides.json`
+  (`{"goblin boss": "Tokens/…/Goblin_Boss_B1.png"}`).
+
+*Add creature* (DM) lists the whole 5etools bestiary (2014 books) grouped by creature type and sorted by CR, with a name filter:
+click one to put it on the map (enemy, ally or neutral) with its stat block and token; during combat it rolls initiative and
+joins the order. Monsters that FA renames for licensing get their FA token from a table checked against the art (`FA_ALIAS` in
+`lib/assets.js`): Mind Flayer → Ceremorph (Arcanist → Ceremorph Warlock, Ulitharid → Sovereign, Alhoon → Lich), Beholder → Eye Monster,
+Spectator → Lesser Eye Monster, Gauth → Eye Freak, Nothic → Evil Eye, Grell → Tentacle Brain, Intellect Devourer → Brain Devourer,
+Neogi → Neonid, Githyanki → Astralfolk (Githzerai → Astralfolk Monk), Yuan-ti → Serpentfolk, Kuo-toa → Fishfolk, Slaad → Limbo Frog,
+Modrons → Unidron/Bidron/Tridron/Tetradron/Quintadron, Quaggoth → Deep Bear, Aarakocra/Kenku → Birdfolk, Bullywug/Grung → Froglin,
+Thri-kreen → Bugfolk, Tabaxi → Catfolk, Tortle → Turtlefolk, Displacer Beast → Phase Panther, Hook Horror → Hook Monster,
+Abishai → Dragon Devil, Nycaloth → Hulking Fiend, Graz'zt → Dark Prince Demon, Zariel → Fallen Archangel, Juiblex → Slime Demon,
+Dracolich → Dragon Skeleton Spirit, the specialist wizards, giant scions, deathlocks... Anything else: put the file you want in
+`assets/overrides.json` (`{"mind flayer": "Adversaries/Ceremorphs/Ceremorph_A2_….png"}`) or use *Token…* in game. Matching uses the
+creature's head word (Ogre Skeleton → skeleton, Goblin Boss → goblin, Vistana Assassin → Humanoid Assassin) and the type in the
+file name (an undead never gets a beast token). When no token fits, the creature keeps the plain disc rather than a wrong picture.
+
+Water is always drawn by the game (one pool with banks), not with art textures. Maps are textured
+with the matching textures and props; without assets the built-in drawn style is used. A credit to Forgotten Adventures is shown
+on the map, as their license requires.
+
+## Playing
+
+- **DM**: choose a scenario and *Create game*. Copy the *player link* and send it to the players
+  (on the same network: `http://<your-ip>:3000`; over the internet you need port forwarding or a tunnel such as ngrok / Cloudflare Tunnel).
+- **Players**: open the link, enter a name and *Join*. Take a pre-generated hero with *Play*, or *Import character*
+  with the JSON exported from 5etools Characters (*My Characters → ⋯ → Export*).
+- Before the fight the DM drags tokens to place them and decides which creatures are **automatic** (AI) or
+  **manual** (the DM moves them). Party heroes nobody plays are automatic too. Then *Start combat*.
+
+### On your turn
+
+The panel shows only what you can still do: once the action is spent, only bonus actions and what else is left remain
+(and after a bonus-action spell only cantrips, as the rules say). Casting an action spell as a sorcerer with Quickened Spell
+asks every time *Cast with: Action / Bonus action (2 SP)*; summons with forms (Summon Celestial: Avenger or Defender) ask
+for the form, and the Defender's Radiant Mace gives temporary HP.
+
+- **Movement**: click a lit square (the cost in feet is shown; difficult terrain costs double, prone halves movement).
+  Leaving an enemy's reach provokes an **opportunity attack** unless you Disengaged.
+- **Action**: Attack (with Extra Attack / Multiattack), Cast a Spell, Dash, Disengage, Dodge, Help, special abilities.
+- **Bonus action**: bonus-action spells (Healing Word...), Cunning Action, Second Wind, Nimble Escape...
+- **Reaction**: opportunity attacks are taken automatically when available.
+- Spells: attack rolls, saving throws with half damage, areas (sphere, cone, line, cube) with a template that follows the mouse,
+  upcasting, cantrip scaling, healing, conditions with repeated saves, concentration (CON saves when damaged).
+  Spells without automation (summons, utility) can still be cast: the DM resolves the effect.
+- Rules handled: advantage/disadvantage (prone, Dodge, conditions, Pack Tactics, ranged attacks in melee, long range, Help),
+  half cover from trees, pillars and creatures, critical hits, Sneak Attack, resistances/immunities/vulnerabilities,
+  monster recharge abilities and on-hit effects (ghoul paralysis, wolf trip, grapples), Undead Fortitude,
+  death saving throws, massive damage, concentration.
+
+### Vision and animations
+
+The map is redrawn only when something changes (nothing runs while the game is still); pictures are shrunk once to 512 px,
+the vision shading is a single image, so even big art packs stay light for the browser and the graphics card.
+
+Tokens have no coloured ring: art tokens are drawn as they are and turn to face where the creature walks or what it
+attacks. You can turn a token yourself (the DM any creature, a player their own): select it and press Q / E (45°, with
+Shift 15°), Shift + mouse wheel, or the ⟲ ⟳ buttons on its card. Portraits of imported characters don't turn.
+
+Creatures walk square by square along their path (also the AI and the other players' moves); teleports (Misty Step) fade out
+in silver mist and reappear at the arrival square.
+
+Each hero sees up to 120 ft. in daylight; in the dark (the crypt) as far as its darkvision, or 40 ft. with a torch.
+Walls, pillars and trees block the line of sight. Squares your heroes can't see are shaded darker (never black). The DM can
+show what any creature sees with *Vision* in its card. Attacks, spells and abilities are animated: bolts and rays coloured
+by damage type, arrows, sword arcs, explosions shaped like the spell area (sphere, cone, line, cube), healing, Shield,
+Misty Step, summons, Stinking Cloud and Spirit Guardians stay visible while they last.
+
+### Spells, metamagic and reactions
+
+- **Casting**: choose the slot (or a free casting, e.g. Fey Touched), the Metamagic and the targets in the cast panel.
+  Multi-target spells collect targets on the map: Eldritch Blast beams (click the same creature again for another beam),
+  Scorching Ray, Magic Missile, upcast Hold Person / Invisibility / Bless, Twinned Spell.
+- **Metamagic** (sorcery points = sorcerer level): Careful, Distant, Empowered, Extended, Heightened, Quickened, Subtle,
+  Twinned, Seeking, Transmuted. Only one option per spell except Empowered. **Font of Magic** converts slots and points
+  (bonus action). The bonus-action spell rule is enforced (after a leveled bonus-action spell only an action cantrip).
+- **Concentration**: one spell at a time, CON save (DC 10 or half the damage) when hurt, lost when incapacitated or at 0 HP;
+  when it ends its effects end too (Haste → lethargy, Dominate → the creature returns to its side, summons vanish).
+- Spells with their exact rules: Haste (double speed, +2 AC, advantage on DEX saves, extra action limited to one weapon attack,
+  Dash, Disengage; lethargy when it ends), Invisibility (ends when the creature attacks or casts) and Greater Invisibility,
+  Hex / Hunter's Mark (+1d6 on every hit, move the curse with a bonus action), Shield, Counterspell (ability check above its level),
+  Sanctuary, Hypnotic Pattern (ends on damage, "Shake awake" action), Stinking Cloud (lose the action on a failed CON save),
+  Aura of Vitality (bonus-action 2d6 healing), Dominate Person (advantage in combat, new save when damaged), Suggestion,
+  Misty Step, Bless, Bane, Shield of Faith, Mage Armor, Blur, Faerie Fire, Sleep, Command, Slow, Spiritual Weapon,
+  Spirit Guardians, Mass Healing Word, TCE summons (Summon Celestial, Fey, Undead…: stat block scaled to the slot, acts after you).
+  Every attack/save/area/healing spell is automated from its 5etools data; utility spells are logged for the DM.
+- **Reactions are automatic**, set per character in its card: opportunity attacks, Shield when it turns a hit into a miss,
+  Counterspell for enemy spells of a chosen level or higher, Favored by the Gods (Divine Soul) on a failed save or a missed attack.
+- Other features: Genie's Wrath, Agonizing Blast, Sneak Attack, Second Wind, Cunning Action, Tabaxi Feline Agility and Cat's Claws.
+
+### DM tools
+
+- **↶ Turn / ↶ 1 / ↶ 2**: go back to the start of the current turn or of the previous one or two turns. After an undo the
+  automatic creatures are paused (*Resume AI*).
+- Select any token to change HP, toggle conditions, switch it between automatic and manual, hide it, assign it to a player or remove it.
+- *Reset* restarts the scenario (imported characters are kept).
+
+## Scenarios
+
+| | Level | |
+|---|---|---|
+| **Ambush at Hollow Bend** | 4 × level 3 | Forest road: goblin archers in the trees, skulkers in the thicket, the goblin boss and two wolves at the bridge. |
+| **The Drowned Crypt** | 4 × level 5 | Flooded hall with pillars: skeletons, zombies in the water, two ghouls, a wight and the Bone Priest (cult fanatic). |
+
+Scenarios are JSON files in `scenarios/` (map as rows of characters, enemies by 5etools name and source, pre-generated heroes).
+Map legend: `.` floor/grass, `,` road, `#` wall, `T` tree, `p` pillar/boulder, `x` brush, `r` rubble, `~` shallow water,
+`W` deep water, `=` bridge, `c` crate/sarcophagus (cover), `s` stairs, `D` door. `tools/make-scenarios.py` generates the two included ones.
+
+`npm run sim -- crypt 50` plays a scenario 50 times with every creature on AI (useful to check balance).
+
+## Project layout
+
+```
+server.js            http + WebSocket server, rooms, roles, undo history, AI scheduling
+lib/engine.js        rules engine: turns, movement, attacks, spells, conditions, damage, death saves
+lib/ai.js            AI for automatic creatures
+lib/units.js         monsters from 5etools statblocks, heroes from 5etools Characters, spell models
+lib/data.js          5etools data loader with cache
+lib/cs5e/            rules libraries of the 5etools Characters extension
+lib/ws.js            minimal WebSocket implementation
+public/              browser client (canvas top-down map)
+scenarios/           scenarios and pre-generated heroes
+```
+
+The map renderer is isolated in `public/app.js` (`buildMapLayer` / `draw`), so an isometric view can be added later
+without touching the rules engine.

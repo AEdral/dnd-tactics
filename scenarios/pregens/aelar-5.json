@@ -1,0 +1,254 @@
+{
+ "id": "mwtj4pic4dybrl",
+ "schema": 2,
+ "name": "Aelar Moonwhisper",
+ "player": "",
+ "alignment": "",
+ "xp": 0,
+ "portrait": "",
+ "appearance": {
+  "age": "",
+  "height": "",
+  "weight": "",
+  "eyes": "",
+  "hair": "",
+  "skin": "",
+  "gender": "",
+  "faith": ""
+ },
+ "settings": {
+  "abilityMethod": "standard",
+  "hpMethod": "fixed",
+  "optionalFeatures": true
+ },
+ "race": {
+  "name": "Elf",
+  "source": "PHB"
+ },
+ "subrace": {
+  "name": "High",
+  "source": "PHB"
+ },
+ "background": null,
+ "classes": [
+  {
+   "name": "Wizard",
+   "source": "PHB",
+   "subclass": {
+    "name": "School of Evocation",
+    "source": "PHB",
+    "shortName": "Evocation"
+   },
+   "level": 5
+  }
+ ],
+ "base": {
+  "str": 8,
+  "dex": 14,
+  "con": 14,
+  "int": 15,
+  "wis": 12,
+  "cha": 10
+ },
+ "extra": {
+  "str": 0,
+  "dex": 0,
+  "con": 0,
+  "int": 0,
+  "wis": 0,
+  "cha": 0
+ },
+ "rolls": [],
+ "choices": {
+  "race>ability": {
+   "opt": 2,
+   "picks": []
+  },
+  "cls0:asi@4": {
+   "mode": "asi"
+  },
+  "cls0:asi@4>ability": {
+   "opt": 0,
+   "picks": [
+    "int"
+   ]
+  }
+ },
+ "skills": {},
+ "saveExtra": {},
+ "profsExtra": "",
+ "languagesExtra": "",
+ "extraFeats": [],
+ "spells": [
+  {
+   "name": "Fire Bolt",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Ray of Frost",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Shocking Grasp",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Magic Missile",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Burning Hands",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Thunderwave",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Shield",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Mage Armor",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Scorching Ray",
+   "source": "PHB",
+   "level": 2,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Shatter",
+   "source": "PHB",
+   "level": 2,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Fireball",
+   "source": "PHB",
+   "level": 3,
+   "cls": "Wizard",
+   "prepared": true
+  },
+  {
+   "name": "Lightning Bolt",
+   "source": "PHB",
+   "level": 3,
+   "cls": "Wizard",
+   "prepared": true
+  }
+ ],
+ "inventory": [
+  {
+   "id": "mwtj4pidvtgvaj",
+   "name": "Quarterstaff",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d6",
+    "dmg2": "1d8",
+    "dmgType": "B",
+    "property": [
+     "V"
+    ],
+    "weight": 4,
+    "value": 20,
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mwtj4pid9kg88k",
+   "name": "Dagger",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": false,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d4",
+    "dmgType": "P",
+    "property": [
+     "F",
+     "L",
+     "T"
+    ],
+    "weight": 1,
+    "value": 200,
+    "range": "20/60",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  }
+ ],
+ "currency": {
+  "cp": 0,
+  "sp": 0,
+  "ep": 0,
+  "gp": 0,
+  "pp": 0
+ },
+ "startingEquipment": {},
+ "hp": {
+  "current": null,
+  "temp": 0,
+  "maxOverride": null,
+  "bonus": 0,
+  "rolls": {}
+ },
+ "misc": {
+  "ac": 0,
+  "init": 0,
+  "speed": 0
+ },
+ "tracking": {
+  "slotsUsed": {},
+  "hitDiceUsed": 0,
+  "deathSuccess": 0,
+  "deathFail": 0,
+  "inspiration": false
+ },
+ "notes": {
+  "traits": "",
+  "ideals": "",
+  "bonds": "",
+  "flaws": "",
+  "backstory": "",
+  "allies": "",
+  "other": ""
+ },
+ "createdAt": 1795454296356,
+ "updatedAt": 1795454296356
+}

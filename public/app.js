@@ -1,0 +1,982 @@
+/* D&D Tactics client: lobby, top-down canvas map, initiative, action bar, DM tools. */
+"use strict";
+(function () {
+	const $ = s => document.querySelector(s);
+	const h = (tag, attrs = {}, ...kids) => {
+		const el = document.createElement(tag);
+		for (const [k, v] of Object.entries(attrs || {})) {
+			if (v == null || v === false) continue;
+			if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+			else if (k === "class") el.className = v;
+			else if (k === "style") el.style.cssText = v;
+			else if (k in el && k !== "list") el[k] = v; else el.setAttribute(k, v);
+		}
+		for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+		return el;
+	};
+	const rc = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter(x => x != null && x !== false && x !== ""));
+	const fmt = n => (n >= 0 ? `+${n}` : `${n}`);
+	const ord = n => `${n}${["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || "th"}`;
+	const CONDS = ["prone", "poisoned", "frightened", "restrained", "paralyzed", "stunned", "blinded", "charmed", "grappled", "incapacitated", "invisible"];
+
+	/* ====================== lobby ====================== */
+
+	const params = new URLSearchParams(location.search);
+	const store = {
+		get: k => { try { return JSON.parse(localStorage.getItem(`dndt:${k}`)); } catch (e) { return null; } },
+		set: (k, v) => { try { localStorage.setItem(`dndt:${k}`, JSON.stringify(v)); } catch (e) { /* private mode */ } },
+	};
+	let scenarios = [];
+	fetch("/api/scenarios").then(r => r.json()).then(list => {
+		scenarios = list;
+		$("#scenario").append(...list.map(s => h("option", {value: s.id}, `${s.name} (level ${s.level})`)));
+		const show = () => { $("#scDesc").textContent = scenarios.find(s => s.id === $("#scenario").value)?.description || ""; };
+		$("#scenario").onchange = show; show();
+	});
+	$("#joinName").value = store.get("name") || "";
+	if (params.get("room")) $("#joinCode").value = params.get("room");
+	$("#create").onclick = async () => {
+		const r = await fetch("/api/rooms", {method: "POST", body: JSON.stringify({scenario: $("#scenario").value})}).then(x => x.json());
+		store.set(`dm:${r.code}`, r.dmKey);
+		history.replaceState(null, "", `/?room=${r.code}&dm=${r.dmKey}`);
+		connect(r.code, "dm", r.dmKey, "DM");
+	};
+	$("#join").onclick = () => {
+		const name = $("#joinName").value.trim() || "Player";
+		store.set("name", name);
+		const c = $("#joinCode").value.trim().toUpperCase();
+		history.replaceState(null, "", `/?room=${c}`);
+		connect(c, "player", null, name);
+	};
+	if (params.get("room") && params.get("dm")) connect(params.get("room"), "dm", params.get("dm"), "DM");
+
+	/* ====================== connection ====================== */
+
+	let ws = null; let S = null; let me = null; let retry = 0;
+	let conn = {room: null, dmKey: null};
+	function connect (room, role, dmKey, name) {
+		conn = {room, dmKey};
+		const pid = store.get(`pid:${room}`);
+		ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`);
+		ws.onopen = () => { retry = 0; ws.send(JSON.stringify({t: "hello", room, role, dmKey, name, playerId: pid})); };
+		ws.onmessage = ev => {
+			const m = JSON.parse(ev.data);
+			if (m.t === "welcome") { store.set(`pid:${room}`, m.playerId); $("#lobby").classList.add("hidden"); $("#game").classList.remove("hidden"); resize(); }
+			else if (m.t === "error") { toast(m.msg); if (!S) $("#lobbyErr").textContent = m.msg; }
+			else if (m.t === "state") onState(m);
+		};
+		ws.onclose = () => { if (S) { toast("Connection lost, reconnecting…"); setTimeout(() => connect(room, role, dmKey, name), Math.min(5000, 500 * ++retry)); } };
+	}
+	const send = obj => ws?.readyState === 1 && ws.send(JSON.stringify(obj));
+	const cmd = c => send({t: "cmd", cmd: {uid: S.current, ...c}});
+	const dmCmd = c => send({t: "cmd", cmd: {t: "dm", ...c}});
+
+	let toastT = null;
+	function toast (msg) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.add("hidden"), 3200); }
+
+	/* ====================== state ====================== */
+
+	let mode = null; // {kind: "attack"|"spell"|"special"|"help", ...}
+	let selected = null; let hover = null; let lastLog = -1;
+	const anim = new Map(); // uid -> {x, y} displayed position
+	const floaters = [];
+
+	function onState (m) {
+		const first = !S;
+		const prevCur = S?.current;
+		S = m; me = m.you;
+		window.__dt = {S: m, view: () => view, walks: () => walks, anim: () => anim}; // handy for debugging and tests
+		if (first) { fitView(); buildMapLayer(); }
+		if (prevCur !== S.current) mode = null;
+		if (mode && !S.options) mode = null;
+		// floating numbers from the new log lines
+		for (const l of S.log) {
+			if (l.i <= lastLog) continue;
+			if (!first && (l.kind === "dmg" || l.kind === "heal") && l.to) {
+				const n = (l.text.match(/(\d+)/) || [])[1];
+				const u = S.units.find(x => x.id === l.to);
+				if (u && n) floaters.push({x: u.x + u.size / 2, y: u.y, text: (l.kind === "heal" ? "+" : "-") + (l.text.match(/takes (\d+)|regains (\d+)/)?.slice(1).find(Boolean) || n), color: l.kind === "heal" ? "#8fe08f" : "#ff8a75", t: performance.now()});
+			}
+			if (!first && l.fx) queueFx(l.fx);
+			else if (!first && l.kind === "cond" && l.to) queueFx({type: "cond", to: l.to});
+			if (!first && l.kind === "miss" && l.to) { const u = S.units.find(x => x.id === l.to); if (u) floaters.push({x: u.x + u.size / 2, y: u.y, text: "miss", color: "#cfc3ad", t: performance.now()}); }
+		}
+		lastLog = S.log.length ? S.log[S.log.length - 1].i : lastLog;
+		renderUi();
+		if (!first) draw();
+	}
+
+	const unitById = id => S.units.find(u => u.id === id);
+	const cur = () => unitById(S.current);
+	const iControl = () => S.options && S.options.uid === S.current;
+
+	/* ====================== panels ====================== */
+
+	function renderUi () {
+		const dm = me.role === "dm";
+		$("#scName").textContent = S.scenario.name;
+		$("#roundInfo").textContent = S.phase === "combat" ? `· Round ${S.round}` : S.phase === "ended" ? (S.winner === "party" ? "· Victory" : "· Defeat") : "· Setup";
+		$("#roomInfo").textContent = `Game ${S.room} · ${dm ? "DM" : me.name}`;
+		$("#dmTools").classList.toggle("hidden", !dm);
+		$("#btnStart").classList.toggle("hidden", S.phase !== "setup");
+		$("#btnPause").textContent = S.paused ? "Resume AI" : "Pause AI";
+		$("#btnPause").classList.toggle("btn--on", S.paused);
+		document.querySelectorAll("[data-undo]").forEach(b => { const n = Number(b.dataset.undo); b.disabled = !S.undo || S.undo.length <= n; const hst = S.undo?.[n]; b.title = hst ? `Back to the start of ${hst.name}'s turn (round ${hst.round})` : "Nothing to undo"; });
+		const c = cur();
+		$("#turnBanner").textContent = S.phase === "combat" && c ? `${c.name}'s turn${c.auto && !S.paused ? " (auto)" : c.owner === me.id ? " — your turn!" : ""}` : S.phase === "ended" ? (S.winner === "party" ? "Victory!" : "The party has fallen") : "Waiting for the DM to start the combat";
+		renderOrder(); renderActions(); renderInfo(); renderLog();
+		hintText();
+	}
+
+	function hpBar (u) {
+		if (u.hp == null) return h("div", {class: "ord__sub"}, u.status);
+		return h("div", null, h("div", {class: "bar"}, h("i", {style: `width:${Math.max(0, 100 * u.hp / u.maxHp)}%;background:${u.hp / u.maxHp < .35 ? "var(--red)" : u.hp / u.maxHp < .7 ? "var(--gold)" : "var(--green)"}`})));
+	}
+
+	function renderOrder () {
+		const list = S.phase === "setup" ? S.units : S.order.map(unitById).filter(Boolean);
+		$("#order").replaceChildren(...list.map(u => h("div", {class: `ord side-${u.side} ${u.id === S.current ? "ord--cur" : ""} ${u.dead ? "ord--dead" : ""}`, on: {click: () => { selected = u.id; renderInfo(); draw(); }}},
+			h("div", {class: "ord__ini"}, u.initiative ?? "–"),
+			h("div", null, h("div", {class: "ord__name"}, u.name), h("div", {class: "ord__sub"}, u.hp != null ? `${u.hp}/${u.maxHp} HP · AC ${u.ac}` : `AC ?`, u.ownerName ? ` · ${u.ownerName}` : ""), hpBar(u)),
+			h("div", null, u.auto ? h("span", {class: "tag tag--auto", title: "Automatic"}, "auto") : null,
+				u.side === "party" && !u.owner && me.role !== "dm" && !u.dead ? h("button", {class: "btn btn--sm", on: {click: e => { e.stopPropagation(); send({t: "claim", uid: u.id}); }}}, "Play") : null))));
+	}
+
+	const slotName = (u, k) => k === "free" ? "Free" : k === "pact" ? `Pact (${ord(u.slots.pact.level)})` : ord(Number(k));
+	const META_INFO = {careful: "allies auto-succeed on the save", distant: "double range", empowered: "reroll low damage dice", extended: "double duration", heightened: "1st target: disadvantage on the save", quickened: "cast as a bonus action", subtle: "no components: can't be counterspelled", twinned: "a second target", seeking: "reroll a missed spell attack", transmuted: "change the damage type"};
+
+	function spellMax (m) {
+		const sp = m.sp; const u = cur();
+		if (sp.beams) return sp.maxTargets;
+		const lvl = m.slot && m.slot !== "free" ? (m.slot === "pact" ? u.slots.pact.level : Number(m.slot)) : sp.level;
+		let n = sp.maxTargets;
+		if (sp.perLevel && lvl > sp.perLevel.from) n += lvl - sp.perLevel.from;
+		if (m.meta.includes("twinned")) n += 1;
+		return n;
+	}
+	const needsPoint = sp => (!!sp.area && (!sp.area.self || ["cone", "line"].includes(sp.area.shape))) || sp.fx === "mistyStep" || sp.fx === "summon";
+	const noTarget = sp => !needsPoint(sp) && (sp.target === "self" || (sp.area && sp.area.self));
+
+	const VARIANT_INFO = {Avenger: "ranged: Radiant Bow, 150 ft.", Defender: "melee: Radiant Mace, +2 AC, gives temporary HP", Chaos: "", Mercy: "", Wrath: ""};
+	function sendCast () {
+		const m = mode;
+		if (m.sp.variants && !m.variant) { toast(`Choose the form first: ${m.sp.variants.join(" or ")}`); renderActions(); return; }
+		cmd({t: "cast", key: m.sp.key, slot: m.slot || undefined, meta: m.meta, targets: m.chosen, point: m.point, transmute: m.transmute, variant: m.variant});
+		mode = null;
+	}
+
+	function castPanel (o) {
+		const m = mode; const sp = m.sp; const u = cur();
+		const max = spellMax(m);
+		const sorc = o.sorcery;
+		const metaCost = mg => mg === "twinned" ? Math.max(1, m.slot && m.slot !== "free" ? (m.slot === "pact" ? u.slots.pact.level : Number(m.slot)) : sp.level) : ({heightened: 3, quickened: 2, seeking: 2}[mg] || 1);
+		const used = m.meta.reduce((a, mg) => a + metaCost(mg), 0);
+		const slotBtns = [...(sp.free ? [{key: "free", label: `Free (${sp.free})`}] : []), ...sp.slots.map(sl => ({key: sl.key, label: `${slotName(u, sl.key)} · ${sl.left}`}))];
+		const metaOk = mg => {
+			if (mg === "twinned" && !sp.single) return false;
+			if (mg === "quickened" && (sp.time !== "action" || !S.budget.bonus || (sp.level > 0 && S.budget.castLeveled === "action"))) return false;
+			if (mg === "transmuted" && !["acid", "cold", "fire", "lightning", "poison", "thunder"].includes(sp.dmgType)) return false;
+			if (mg === "careful" && !(sp.area || sp.save)) return false;
+			if (mg === "seeking" && !sp.attack) return false;
+			return true;
+		};
+		const toggleMeta = mg => { const on = m.meta.includes(mg); m.meta = on ? m.meta.filter(x => x !== mg) : [...m.meta.filter(x => x === "empowered" || mg === "empowered"), mg]; if (!on && mg === "quickened") { /* fine */ } m.chosen = m.chosen.slice(0, spellMax(m)); renderActions(); draw(); };
+		const chosen = m.chosen.map((id, i) => h("span", {class: "cond cond--btn cond--on", title: "Remove", on: {click: () => { m.chosen.splice(i, 1); renderActions(); draw(); }}}, `${unitById(id)?.name || "?"} ×`));
+		const instr = noTarget(sp) ? "Press Cast." : needsPoint(sp) ? (sp.fx === "mistyStep" ? "Click the square to teleport to (30 ft.)." : sp.fx === "summon" ? "Click where the creature appears." : "Click on the map to place the area.") : `Click ${max > 1 ? `up to ${max} creatures${sp.beams ? " (click the same creature again for another beam)" : ""}` : "the target"}.`;
+		return h("div", {class: "castp"},
+			h("div", {class: "castp__h"}, h("b", null, sp.name), h("span", {class: "muted small"}, ` ${sp.level ? `${ord(sp.level)} level` : "cantrip"} · ${m.meta.includes("quickened") ? "bonus action" : sp.time}${sp.concentration ? " · concentration" : ""}`)),
+			sp.level > 0 && slotBtns.length ? h("div", {class: "abtns"}, h("span", {class: "small muted"}, "Slot:"), slotBtns.map(sb => h("button", {class: `abtn ${String(m.slot) === String(sb.key) ? "abtn--sel" : ""}`, on: {click: () => { m.slot = sb.key; m.chosen = m.chosen.slice(0, spellMax(m)); renderActions(); }}}, sb.label))) : null,
+			// Quickened Spell is asked every time: cast with the action or, for 2 SP, as a bonus action
+			sorc && o.metamagic.some(mg => mg.id === "quickened") && metaOk("quickened") ? h("div", {class: "castp__ask"}, h("span", null, "Cast with:"),
+				sp.quickOnly ? null : h("button", {class: `abtn ${!m.meta.includes("quickened") ? "abtn--sel" : ""}`, on: {click: () => { if (m.meta.includes("quickened")) toggleMeta("quickened"); }}}, "Action"),
+				h("button", {class: `abtn ${m.meta.includes("quickened") ? "abtn--sel" : ""}`, disabled: !m.meta.includes("quickened") && sorc.left - used < 2, on: {click: () => { if (!m.meta.includes("quickened")) toggleMeta("quickened"); }}},
+					"Bonus action", h("small", null, `Quickened Spell · 2 SP (${sorc.left - used} left)`))) : null,
+			sp.variants ? h("div", {class: `castp__ask ${m.variant ? "" : "castp__ask--todo"}`}, h("span", null, "Form:"), sp.variants.map(v => h("button", {class: `abtn ${m.variant === v ? "abtn--sel" : ""}`, on: {click: () => { m.variant = v; renderActions(); }}}, v, h("small", null, VARIANT_INFO[v] || "")))) : null,
+			sorc && o.metamagic.some(mg => mg.id !== "quickened" && metaOk(mg.id)) ? h("div", {class: "abtns"}, h("span", {class: "small muted"}, `Metamagic (${sorc.left - used} SP left):`),
+				o.metamagic.filter(mg => mg.id !== "quickened" && metaOk(mg.id)).map(mg => h("button", {class: `abtn ${m.meta.includes(mg.id) ? "abtn--sel" : ""}`, title: META_INFO[mg.id] || "", disabled: !m.meta.includes(mg.id) && sorc.left - used < metaCost(mg.id),
+					on: {click: () => toggleMeta(mg.id)}}, `${mg.id[0].toUpperCase()}${mg.id.slice(1)}`, h("small", null, `${metaCost(mg.id)} SP · ${META_INFO[mg.id] || ""}`)))) : null,
+			m.meta.includes("transmuted") ? h("div", {class: "abtns"}, "Damage type:", ["acid", "cold", "fire", "lightning", "poison", "thunder"].filter(x => x !== sp.dmgType).map(ty => h("button", {class: `abtn ${m.transmute === ty ? "abtn--sel" : ""}`, on: {click: () => { m.transmute = ty; renderActions(); }}}, ty))) : null,
+			h("div", {class: "small"}, instr, " ", max > 1 ? h("b", null, `${m.chosen.length}/${max}`) : null),
+			chosen.length ? h("div", {class: "conds"}, chosen) : null,
+			h("div", {class: "abtns ve-mt"},
+				!needsPoint(sp) ? h("button", {class: "btn btn--primary btn--sm", disabled: !noTarget(sp) && !m.chosen.length && sp.supported, on: {click: sendCast}}, "Cast") : null,
+				h("button", {class: "btn btn--sm", on: {click: () => { mode = null; renderActions(); draw(); }}}, "Cancel")),
+			sp.supported ? null : h("div", {class: "small muted"}, "No automation for this spell: the DM resolves its effect."));
+	}
+
+	function renderActions () {
+		const box = $("#actions");
+		const c = cur();
+		if (!c || S.phase !== "combat") { rc(box, h("h3", null, S.phase === "setup" ? "Setup" : "Combat over"), h("p", {class: "muted small"}, S.phase === "setup" ? (me.role === "dm" ? "Drag tokens to place them, set which creatures are automatic, then Start combat. Players join with the player link." : "Pick a hero with “Play” or import your own character (JSON exported from 5etools Characters).") : "Use Reset to play again.")); return; }
+		const o = S.options;
+		if (!iControl() || !o) { rc(box, h("h3", null, c.name), h("p", {class: "muted small"}, c.auto ? "Acting automatically…" : `Waiting for ${c.ownerName || "the DM"}.`)); return; }
+		const b = S.budget;
+		const pill = (on, txt) => h("span", {class: `pill ${on ? "pill--on" : "pill--off"}`}, txt);
+		const sel = (k, id) => mode && mode.kind === k && mode.id === id ? "abtn--sel" : "";
+		// only what can still be done this turn: once the action is spent, bonus actions (and what else is left) remain
+		const atkOk = b.action || b.attacksLeft > 0;
+		const atk = !atkOk ? [] : o.attacks.map(a => h("button", {class: `abtn ${sel("attack", a.id)}`, disabled: !(b.action || b.attacksLeft > 0), on: {click: () => setMode({kind: "attack", id: a.id, targets: a.targets})}},
+			a.name, h("small", null, `${fmt(a.toHit)} · ${a.damage}`)));
+		const slotTxt = Object.entries(c.slots || {}).filter(([, s]) => s.max).map(([k, s]) => h("span", null, slotName(c, k), " ", h("b", null, `${s.max - s.used}/${s.max}`), "  "));
+		const spellsByLvl = {};
+		for (const sp of o.spells) if (sp.enabled || mode?.id === sp.key) (spellsByLvl[sp.level] = spellsByLvl[sp.level] || []).push(sp);
+		const spells = Object.entries(spellsByLvl).map(([lvl, list]) => h("div", {class: "grp"}, h("div", {class: "grp__t"}, Number(lvl) ? `${ord(Number(lvl))} level` : "Cantrips"),
+			h("div", {class: "abtns"}, list.map(sp => h("button", {class: `abtn abtn--spell ${sel("spell", sp.key)}`, disabled: !sp.enabled, title: sp.time === "reaction" ? "Reaction: set it in Reactions below" : sp.supported ? "" : "No automation: the DM resolves the effect",
+				on: {click: () => setMode({kind: "spell", id: sp.key, sp, targets: sp.targets, chosen: [], meta: sp.quickOnly ? ["quickened"] : [], slot: sp.free ? "free" : sp.slots[0]?.key || null})}},
+				sp.name, h("small", null, [sp.time === "bonus" ? "bonus" : sp.time, sp.range ? `${sp.range} ft.` : sp.area ? "self" : "", sp.area ? `${sp.area.size}-ft ${sp.area.shape}` : "", sp.concentration ? "C" : "", sp.free ? `free ×${sp.free}` : "", sp.supported ? "" : "manual"].filter(Boolean).join(" · ")))))));
+		const specialsOk = o.specials.filter(sp => sp.enabled);
+		const specials = specialsOk.length ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, "Special"), h("div", {class: "abtns"}, specialsOk.map(sp => h("button", {class: `abtn ${sel("special", sp.id)}`, disabled: !sp.enabled || !sp.ready,
+			on: {click: () => setMode({kind: "special", id: sp.id, sp, targets: sp.targets})}}, sp.name, h("small", null, [sp.dc ? `DC ${sp.dc} ${sp.save?.toUpperCase()}` : "", sp.damage, sp.ready ? "" : "recharging"].filter(Boolean).join(" · ")))))) : null;
+		const sustOk = o.sustained.filter(su => su.enabled);
+		const sustained = sustOk.length ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, "Ongoing spells"), h("div", {class: "abtns"}, sustOk.map(su => h("button", {class: `abtn abtn--spell ${sel("sustain", su.id)}`, disabled: !su.enabled,
+			on: {click: () => setMode({kind: "sustain", id: su.id, targets: su.targets})}}, su.name, h("small", null, "bonus action"))))) : null;
+		const B = o.basic;
+		const basicBtns = [
+			B.dash ? h("button", {class: "abtn", on: {click: () => cmd({t: "dash"})}}, "Dash") : null,
+			B.disengage ? h("button", {class: "abtn", on: {click: () => cmd({t: "disengage"})}}, "Disengage") : null,
+			B.dodge ? h("button", {class: "abtn", on: {click: () => cmd({t: "dodge"})}}, "Dodge") : null,
+			B.help ? h("button", {class: `abtn ${sel("help", "help")}`, on: {click: () => setMode({kind: "help", id: "help", step: 1})}}, "Help") : null,
+			B.shake ? h("button", {class: `abtn ${sel("shake", "shake")}`, on: {click: () => setMode({kind: "shake", id: "shake"})}}, "Shake awake") : null,
+			B.bonusDash ? h("button", {class: "abtn", on: {click: () => cmd({t: "dash", bonus: true})}}, "Dash", h("small", null, "bonus action")) : null,
+			B.bonusDisengage ? h("button", {class: "abtn", on: {click: () => cmd({t: "disengage", bonus: true})}}, "Disengage", h("small", null, "bonus action")) : null,
+			B.secondWind ? h("button", {class: "abtn", on: {click: () => cmd({t: "secondWind"})}}, "Second Wind", h("small", null, "bonus action")) : null,
+			B.feline ? h("button", {class: "abtn", on: {click: () => cmd({t: "feline"})}}, "Feline Agility", h("small", null, "double speed this turn")) : null,
+			B.stand ? h("button", {class: "abtn", on: {click: () => cmd({t: "stand"})}}, "Stand up", h("small", null, "half movement")) : null,
+			B.escape ? h("button", {class: "abtn", on: {click: () => cmd({t: "escape"})}}, "Escape grapple") : null].filter(Boolean);
+		const basic = h("div", {class: "abtns"}, basicBtns);
+		const haste = B.haste ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, "Haste action (one weapon attack, Dash, Disengage)"), h("div", {class: "abtns"},
+			o.attacks.map(a => h("button", {class: `abtn ${sel("hasteAttack", a.id)}`, on: {click: () => setMode({kind: "hasteAttack", id: a.id, targets: a.targets})}}, a.name, h("small", null, fmt(a.toHit)))),
+			h("button", {class: "abtn", on: {click: () => cmd({t: "dash", haste: true})}}, "Dash"),
+			h("button", {class: "abtn", on: {click: () => cmd({t: "disengage", haste: true})}}, "Disengage"))) : null;
+		const font = B.font && b.bonus && o.sorcery ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, `Font of Magic · ${o.sorcery.left}/${o.sorcery.max} sorcery points · bonus action`), h("div", {class: "abtns"},
+			Object.entries(c.slots || {}).filter(([k, s]) => s.used < s.max && k !== "pact").map(([k]) => h("button", {class: "abtn", on: {click: () => cmd({t: "font", mode: "toPoints", slot: k})}}, `${ord(Number(k))} slot → ${k} SP`)),
+			[[1, 2], [2, 3], [3, 5], [4, 6], [5, 7]].filter(([, cst]) => o.sorcery.left >= cst).map(([lv, cst]) => h("button", {class: "abtn", on: {click: () => cmd({t: "font", mode: "toSlot", level: lv})}}, `${cst} SP → ${ord(lv)} slot`)))) : null;
+		rc(box,
+			h("h3", null, c.name),
+			h("div", {class: "econ"}, pill(b.move > 0, `Move ${b.move} ft`), pill(b.action || b.attacksLeft > 0, b.attacksLeft > 0 ? `Attacks ${b.attacksLeft}` : "Action"), pill(b.bonus, "Bonus"), pill(!b.reactionUsed, "Reaction"), b.hasteAction ? pill(true, "Haste action") : null, o.sorcery ? pill(o.sorcery.left > 0, `SP ${o.sorcery.left}/${o.sorcery.max}`) : null, c.concentration ? h("span", {class: "pill pill--on", title: "Concentration"}, `◉ ${c.concentration}`) : null),
+			mode?.kind === "spell" ? castPanel(o) : null,
+			!b.action && !b.attacksLeft ? h("div", {class: "small muted"}, b.bonus ? "Action used: what's left this turn." : "Action and bonus action used: you can still move, or end the turn.") : null,
+			atk.length ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, "Attacks"), h("div", {class: "abtns"}, atk)) : null,
+			haste, sustained,
+			o.spells.length ? h("div", {class: "slots"}, "Slots: ", slotTxt.length ? slotTxt : "—") : null,
+			spells, specials, font,
+			basicBtns.length ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, b.action ? "Actions" : "Other"), basic) : null,
+			h("button", {class: "btn btn--primary endturn", on: {click: () => { mode = null; cmd({t: "end"}); }}}, "End turn"));
+	}
+
+	const needsPointSafe = m => m.kind === "spell" && needsPoint(m.sp);
+	function setMode (m) { mode = mode && mode.kind === m.kind && mode.id === m.id ? null : m; renderActions(); hintText(); draw(); }
+
+	let spawning = false; // the "Add creature" list stays open while the game updates
+	function renderInfo () {
+		if (spawning) return;
+		const box = $("#info");
+		const u = unitById(selected) || cur();
+		if (!u) { rc(box, ); return; }
+		const dm = me.role === "dm";
+		const stats = u.mods ? h("div", {class: "stats"}, ["str", "dex", "con", "int", "wis", "cha"].map(a => h("div", null, a.toUpperCase(), h("b", null, fmt(u.mods[a]))))) : null;
+		const condBtns = dm ? h("div", {class: "conds"}, CONDS.map(cn => h("span", {class: `cond cond--btn ${u.conditions.includes(cn) ? "cond--on" : ""}`, on: {click: () => dmCmd({op: "cond", uid: u.id, name: cn, on: !u.conditions.includes(cn)})}}, cn)))
+			: h("div", {class: "conds"}, u.conditions.map(cn => h("span", {class: "cond"}, cn)));
+		const hpIn = h("input", {type: "number", value: u.hp ?? 0});
+		rc(box, h("div", {class: "card"},
+			h("h3", null, u.name),
+			h("div", {class: "muted small"}, [u.classes, u.cr != null ? `CR ${u.cr}` : null, `AC ${u.ac}`, `Speed ${u.speed} ft.`, u.hp != null ? `HP ${u.hp}/${u.maxHp}${u.temp ? ` (+${u.temp})` : ""}` : u.status, u.concentration ? `Concentrating: ${u.concentration}` : null].filter(Boolean).join(" · ")),
+			u.hp != null && u.hp <= 0 && u.kind === "pc" && !u.dead ? h("div", {class: "small"}, `Death saves: ${u.death.s} ✓ / ${u.death.f} ✗${u.stable ? " (stable)" : ""}`) : null,
+			stats, condBtns,
+			dm ? h("div", {class: "dmrow"}, "HP", hpIn, h("button", {class: "btn btn--sm", on: {click: () => dmCmd({op: "hp", uid: u.id, value: hpIn.value})}}, "Set"),
+				h("button", {class: `btn btn--sm ${u.auto ? "btn--on" : ""}`, on: {click: () => dmCmd({op: "auto", uid: u.id, value: !u.auto})}}, u.auto ? "Auto: on" : "Auto: off"),
+				h("button", {class: "btn btn--sm", on: {click: () => dmCmd({op: "hide", uid: u.id, value: !u.hidden})}}, u.hidden ? "Reveal" : "Hide"),
+				u.side === "party" ? h("select", {style: "width:auto", on: {change: e => send({t: "claim", uid: u.id, owner: e.target.value || null})}},
+					h("option", {value: ""}, "DM / nobody"), Object.entries(S.players).map(([pid, p]) => h("option", {value: pid, selected: u.owner === pid}, p.name))) : null,
+				h("button", {class: "btn btn--sm", on: {click: () => { if (confirm(`Remove ${u.name}?`)) dmCmd({op: "remove", uid: u.id}); }}}, "Remove"),
+				h("button", {class: `btn btn--sm ${dmVision ? "btn--on" : ""}`, title: "Show what this creature can see", on: {click: () => { dmVision = !dmVision; renderInfo(); draw(); }}}, "Vision"),
+				h("button", {class: "btn btn--sm", on: {click: () => tokenPicker(u)}}, "Token…"),
+				h("button", {class: "btn btn--sm", title: "Use your own picture for this creature, in this game only", on: {click: () => uploadToken(u)}}, "Upload…"),
+				u.tokenCustom ? h("button", {class: "btn btn--sm", title: "Back to the original token / portrait", on: {click: () => dmCmd({op: "tokenReset", uid: u.id})}}, "Default") : null) : null,
+			canTurn(u) ? h("div", {class: "dmrow"}, "Facing",
+				h("button", {class: "btn btn--sm", title: "Turn left (Q)", on: {click: () => turnUnit(unitById(u.id), -45)}}, "⟲"),
+				h("button", {class: "btn btn--sm", title: "Turn right (E)", on: {click: () => turnUnit(unitById(u.id), 45)}}, "⟳"),
+				h("span", {class: "small muted"}, "Q / E · Shift + wheel")) : null,
+			dm ? h("div", {class: "dmrow"}, "Size",
+				h("select", {style: "width:auto", on: {change: e => dmCmd({op: "size", uid: u.id, value: e.target.value})}}, [["T", "Tiny"], ["S", "Small"], ["M", "Medium"], ["L", "Large"], ["H", "Huge"], ["G", "Gargantuan"]].map(([k, l]) => h("option", {value: k, selected: (u.sizeCat || ({1: "M", 2: "L", 3: "H", 4: "G"})[u.size]) === k}, l))),
+				u.token ? h("span", {class: "small muted"}, "Token") : null,
+				u.token ? h("input", {type: "range", min: 25, max: 300, step: 5, value: Math.round((u.tokenScale || 1) * 100), style: "width:110px", title: "Token size",
+					on: {input: e => { const x = unitById(u.id); if (x) { x.tokenScale = Number(e.target.value) / 100; draw(); } }, change: e => dmCmd({op: "tokenScale", uid: u.id, value: Number(e.target.value) / 100})}}) : null) : null,
+			dm && u.statblock ? statBlock(u.statblock) : null,
+			(u.owner === me.id || dm) && u.policy ? reactionsBox(u) : null,
+			u.owner === me.id && me.role !== "dm" ? h("div", {class: "dmrow"}, h("button", {class: "btn btn--sm", on: {click: () => send({t: "release", uid: u.id})}}, "Release hero")) : null));
+	}
+
+	/* ---------- 5e stat block (DM) ---------- */
+	const tagTxt = t => String(t ?? "").replace(/\{@(\w+)\s*([^}]*)\}/g, (m, tag, body) => {
+		const p = body.split("|");
+		if (tag === "atk") return ({mw: "Melee Weapon Attack:", rw: "Ranged Weapon Attack:", "mw,rw": "Melee or Ranged Weapon Attack:", ms: "Melee Spell Attack:", rs: "Ranged Spell Attack:"})[p[0]] || "Attack:";
+		if (tag === "hit") return `+${p[0]}`;
+		if (tag === "h") return "Hit: ";
+		if (tag === "recharge") return `(Recharge ${p[0] || 6}${p[0] && p[0] !== "6" ? "–6" : ""})`;
+		if (tag === "dc") return `DC ${p[0]}`;
+		return p[2] || p[0];
+	});
+	const ents = e => { if (e == null) return ""; if (typeof e === "string") return tagTxt(e); if (Array.isArray(e)) return e.map(ents).join(" "); if (e.items) return e.items.map(x => (x.name ? `${x.name}. ` : "") + ents(x.entry || x.entries || "")).join(" "); return (e.name ? `${e.name}. ` : "") + ents(e.entries || e.entry || ""); };
+	const SZ = {T: "Tiny", S: "Small", M: "Medium", L: "Large", H: "Huge", G: "Gargantuan"};
+	const AL = {L: "lawful", N: "neutral", C: "chaotic", G: "good", E: "evil", U: "unaligned", A: "any alignment"};
+	const ALS = {"L,NX,C,NY,E": "any non-good alignment", "NX,C,G,NY,E": "any non-lawful alignment", "L,NX,C,NY,G": "any non-evil alignment", "L,NX,C,G,NY": "any non-evil alignment", "L,NX,NY,C,G": "any non-evil alignment", "L,NX,C,E": "any evil alignment", "L,NX,C,G": "any good alignment", "C,G,NY,E": "any chaotic alignment", "L,G,NY,E": "any lawful alignment", "NX,NY,N": "neutral", "N": "neutral"};
+	const alignTxt = a => {
+		if (!a?.length) return "";
+		if (a.some(x => typeof x === "object")) return a.map(x => typeof x === "object" ? (x.special || `${alignTxt(x.alignment)}${x.chance ? ` (${x.chance}%)` : ""}`) : alignTxt([x])).join(" or ");
+		const k = a.join(","); if (ALS[k]) return ALS[k];
+		if (a.includes("A")) return "any alignment";
+		if (a.includes("U")) return "unaligned";
+		return [...new Set(a.map(x => ({L: "lawful", C: "chaotic", G: "good", E: "evil", N: "neutral", NX: "neutral", NY: "neutral"})[x] || x))].join(" ");
+	};
+	const modS = n => { const m = Math.floor((n - 10) / 2); return `${n} (${m >= 0 ? "+" : ""}${m})`; };
+	function statBlock (m) {
+		const type = typeof m.type === "object" ? `${m.type.type}${m.type.tags ? ` (${m.type.tags.map(t => t.tag || t).join(", ")})` : ""}` : m.type;
+		const al = alignTxt(m.alignment);
+		const ac = (m.ac || []).map(a => typeof a === "number" ? a : `${a.ac}${a.from ? ` (${tagTxt(a.from.join(", "))})` : ""}`).join(", ");
+		const spd = Object.entries(m.speed || {}).filter(([k]) => k !== "canHover").map(([k, v]) => `${k === "walk" ? "" : `${k} `}${typeof v === "object" ? v.number : v} ft.`).join(", ");
+		const kv = (o) => Object.entries(o || {}).map(([k, v]) => `${k[0].toUpperCase()}${k.slice(1)} ${v}`).join(", ");
+		const list = a => (a || []).map(x => typeof x === "string" ? x : x.special || [x.note, ...(x.resist || x.immune || x.vulnerable || [])].filter(Boolean).join(" ")).join(", ");
+		const line = (k, v) => v ? h("div", null, h("b", null, `${k} `), v) : null;
+		const sect = (title, arr) => arr?.length ? [h("div", {class: "sb__h"}, title), ...arr.map(x => h("p", null, x.name ? h("b", null, h("i", null, `${tagTxt(x.name)}. `)) : null, ents(x.entries || x.headerEntries || [])))] : null;
+		const spells = (m.spellcasting || []).map(sc => h("p", null, h("b", null, h("i", null, `${sc.name}. `)), ents(sc.headerEntries),
+			sc.will ? h("div", null, `At will: ${sc.will.map(tagTxt).join(", ")}`) : null,
+			sc.daily ? Object.entries(sc.daily).map(([k, v]) => h("div", null, `${k.replace("e", "")}/day each: ${v.map(tagTxt).join(", ")}`)) : null,
+			sc.spells ? Object.entries(sc.spells).map(([lv, v]) => h("div", null, `${lv === "0" ? "Cantrips (at will)" : `${ord(Number(lv))} level${v.slots ? ` (${v.slots} slots)` : ""}`}: ${v.spells.map(tagTxt).join(", ")}`)) : null));
+		return h("details", {class: "sb", open: true}, h("summary", null, "Stat block"),
+			h("div", {class: "sb__name"}, m.name), h("div", {class: "sb__sub"}, `${(m.size || []).map(x => SZ[x]).join("/")} ${type}${al ? `, ${al}` : ""}`),
+			h("div", {class: "sb__rule"}),
+			line("Armor Class", ac), line("Hit Points", m.hp ? `${m.hp.average ?? ""} ${m.hp.formula ? `(${m.hp.formula})` : m.hp.special || ""}` : ""), line("Speed", spd),
+			h("div", {class: "sb__rule"}),
+			h("div", {class: "sb__abil"}, ["str", "dex", "con", "int", "wis", "cha"].map(a => h("div", null, h("b", null, a.toUpperCase()), modS(m[a] ?? 10)))),
+			h("div", {class: "sb__rule"}),
+			line("Saving Throws", kv(m.save)), line("Skills", kv(m.skill)), line("Damage Vulnerabilities", list(m.vulnerable)), line("Damage Resistances", list(m.resist)), line("Damage Immunities", list(m.immune)),
+			line("Condition Immunities", list(m.conditionImmune)), line("Senses", [...(m.senses || []), `passive Perception ${m.passive ?? "—"}`].map(tagTxt).join(", ")),
+			line("Languages", (m.languages || []).join(", ") || "—"), line("Challenge", typeof m.cr === "object" ? m.cr.cr : m.cr),
+			h("div", {class: "sb__rule"}),
+			sect(null, m.trait)?.slice(1), spells,
+			sect("Actions", m.action), sect("Bonus Actions", m.bonus), sect("Reactions", m.reaction), sect("Legendary Actions", m.legendary),
+			h("div", {class: "small muted"}, `${m.source}${m.page ? ` p. ${m.page}` : ""}`));
+	}
+
+	/* ---------- add a creature from the bestiary (DM): every monster, grouped by type, filter by name ---------- */
+	let bestiary = null; let spawnSide = "enemy"; let spawnOpen = new Set();
+	async function spawnDialog () {
+		const box = $("#info");
+		spawning = false;
+		const inp = h("input", {placeholder: "Filter by name (e.g. owlbear, bandit captain)", style: "width:100%;flex:1"});
+		const res = h("div", {class: "spawnlist"}, h("div", {class: "muted small"}, "Loading the bestiary… (the first time can take a minute)"));
+		const side = h("select", {style: "width:auto", on: {change: e => { spawnSide = e.target.value; }}}, [["enemy", "Enemy"], ["party", "Ally"], ["neutral", "Neutral"]].map(([v, l]) => h("option", {value: v, selected: spawnSide === v}, l)));
+		rc(box, h("h3", null, "Add creature"), h("div", {class: "dmrow"}, inp), h("div", {class: "dmrow"}, "Side", side, h("button", {class: "btn btn--sm", on: {click: () => { spawning = false; renderInfo(); }}}, "Close")),
+			h("div", {class: "small muted"}, "Click a creature to add it (near the square under the mouse, or the map centre)."), res);
+		inp.focus(); spawning = true;
+		if (!bestiary) bestiary = await fetch("/api/monsters").then(r => r.json()).catch(() => []);
+		const show = () => {
+			const q = inp.value.trim().toLowerCase();
+			const list = q ? bestiary.filter(m => m.name.toLowerCase().includes(q)) : bestiary;
+			const groups = new Map();
+			for (const m of list) { if (!groups.has(m.type)) groups.set(m.type, []); groups.get(m.type).push(m); }
+			rc(res, list.length ? [...groups].map(([type, ms]) => {
+				const d = h("details", {class: "spawngrp", open: !!q || spawnOpen.has(type)},
+					h("summary", null, `${type[0].toUpperCase()}${type.slice(1)}`, h("small", null, ` ${ms.length}`)),
+					ms.map(m => h("button", {class: "abtn", on: {click: () => { send({t: "spawn", name: m.name, source: m.source, side: spawnSide, x: hover?.[0], y: hover?.[1]}); toast(`${m.name} added`); }}},
+						m.name, h("small", null, `CR ${m.cr ?? "?"} · ${({T: "Tiny", S: "Small", M: "Medium", L: "Large", H: "Huge", G: "Gargantuan"})[m.size] || ""} · ${m.source}`))));
+				d.addEventListener("toggle", () => { if (!q) d.open ? spawnOpen.add(type) : spawnOpen.delete(type); });
+				return d;
+			}) : h("div", {class: "muted small"}, "No creature with that name."));
+		};
+		let t = null;
+		inp.oninput = () => { clearTimeout(t); t = setTimeout(show, 150); };
+		show();
+	}
+
+	/* the DM's own picture for one creature of this game: shrunk to 512 px in the browser, then sent to the server */
+	function uploadToken (u) {
+		const inp = h("input", {type: "file", accept: "image/png,image/jpeg,image/webp", style: "display:none"});
+		document.body.append(inp);
+		inp.onchange = async () => {
+			const f = inp.files[0]; inp.remove(); if (!f) return;
+			try {
+				const im = await createImageBitmap(f);
+				const k = Math.min(1, 512 / Math.max(im.width, im.height));
+				const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+				c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+				const blob = await new Promise(r => c.toBlob(r, "image/png"));
+				const r = await fetch(`/api/upload?room=${encodeURIComponent(conn.room)}&key=${encodeURIComponent(conn.dmKey || "")}&uid=${encodeURIComponent(u.id)}`, {method: "POST", body: blob});
+				if (!r.ok) throw new Error(await r.text());
+				toast(`New token for ${u.name}`);
+			} catch (e) { toast(`Upload failed: ${e.message}`); }
+		};
+		inp.click();
+	}
+
+	async function tokenPicker (u) {
+		const q = prompt("Search the art pack for a token (e.g. goblin, skeleton archer):", u.name.replace(/ \d+$/, ""));
+		if (!q) return;
+		const res = await fetch(`/api/assets/search?q=${encodeURIComponent(q)}`).then(r => r.json());
+		if (!res.length) { toast("No image found in the art pack."); return; }
+		const box = $("#info");
+		rc(box, h("h3", null, `Token for ${u.name}`), h("div", {class: "tokgrid"}, res.map(r => h("img", {src: r.url, title: r.name, on: {click: () => { dmCmd({op: "token", uid: u.id, value: r.url}); renderInfo(); }}}))),
+			h("button", {class: "btn btn--sm", on: {click: renderInfo}}, "Cancel"));
+	}
+
+	function reactionsBox (u) {
+		const pol = u.policy;
+		const set = p => send({t: "cmd", cmd: {t: "policy", uid: u.id, policy: p}});
+		const chk = (k, label, show = true) => show ? h("label", {class: "chk"}, h("input", {type: "checkbox", checked: !!pol[k], on: {change: e => set({[k]: e.target.checked})}}), label) : null;
+		const hasCs = (u.spells || []).some(sp => /^Counterspell/.test(sp.name)); const hasSh = (u.spells || []).some(sp => /^Shield\|/.test(sp.key));
+		return h("div", {class: "react"}, h("div", {class: "grp__t"}, "Reactions (automatic)"),
+			chk("opportunity", "Opportunity attacks"),
+			chk("shield", "Shield when it turns a hit into a miss", hasSh),
+			hasCs ? h("label", {class: "chk"}, "Counterspell enemy spells of level ", h("select", {style: "width:auto;padding:1px 4px", on: {change: e => set({counterspell: Number(e.target.value)})}},
+				[[0, "never"], [1, "1+"], [2, "2+"], [3, "3+"], [4, "4+"], [5, "5+"], [6, "6+"]].map(([v, l]) => h("option", {value: v, selected: Number(pol.counterspell || 0) === v}, l)))) : null,
+			chk("favored", "Favored by the Gods on a failed save / missed attack", !!u.favored));
+	}
+
+	function renderLog () {
+		const box = $("#log");
+		const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+		rc(box, ...S.log.filter(l => l.text).map(l => h("div", {class: `k-${l.kind || "text"}`}, l.text)));
+		if (atBottom) box.scrollTop = box.scrollHeight;
+	}
+
+	function hintText () {
+		let t = "Wheel: zoom · right-drag: pan";
+		if (mode?.kind === "attack") t = "Click a highlighted creature to attack · Esc to cancel";
+		else if (mode?.kind === "spell") t = (needsPoint(mode.sp) ? "Click on the map" : noTarget(mode.sp) ? "Press Cast" : "Click highlighted creatures") + " · Esc to cancel";
+		else if (mode?.kind === "special") t = (mode.sp.area ? "Click where to place the area" : "Click a highlighted creature") + " · Esc to cancel";
+		else if (["sustain", "hasteAttack"].includes(mode?.kind)) t = "Click a highlighted creature · Esc to cancel";
+		else if (mode?.kind === "shake") t = "Click the creature to shake awake";
+		else if (mode?.kind === "help") t = mode.step === 1 ? "Click the ally you help" : "Click the enemy";
+		else if (iControl()) t = "Click a lit square to move · " + t;
+		else if (me?.role === "dm" && S?.phase === "setup") t = "Drag tokens to place them · " + t;
+		$("#hint").textContent = t;
+	}
+
+	/* ====================== map rendering ====================== */
+
+	const cv = $("#map"); const ctx = cv.getContext("2d");
+	let view = {s: 40, ox: 20, oy: 20};
+	let mapLayer = null;
+	function resize () { const r = cv.getBoundingClientRect(); cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio; draw(); }
+	window.addEventListener("resize", resize);
+	function fitView () {
+		const r = cv.getBoundingClientRect();
+		const s = Math.max(16, Math.min((r.width - 20) / S.map.w, (r.height - 20) / S.map.h));
+		view = {s, ox: (r.width - s * S.map.w) / 2, oy: (r.height - s * S.map.h) / 2};
+	}
+	const toCell = (px, py) => [Math.floor((px - view.ox) / view.s), Math.floor((py - view.oy) / view.s)];
+
+	// deterministic noise for textures
+	const rand = (x, y, k = 0) => { const n = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return n - Math.floor(n); };
+	// art pack (e.g. Forgotten Adventures, downloaded by the user into ./assets): textures and props by kind
+	let art = null; let artImgs = {};
+	const loadImg = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+	async function loadArt () {
+		try { art = await fetch("/api/assets/map").then(r => r.json()); } catch (e) { art = {}; }
+		artImgs = {};
+		for (const [k, list] of Object.entries(art || {})) artImgs[k] = (await Promise.all(list.map(loadImg))).filter(Boolean);
+		if (Object.values(artImgs).some(l => l.length) || S.units.some(u => u.token)) $("#credit").classList.remove("hidden");
+		buildMapLayer();
+	}
+	const pickArt = (k, x, y, n = 0) => { const l = artImgs[k]; return l && l.length ? l[Math.floor(rand(x, y, 40 + n) * l.length)] : null; };
+
+	function buildMapLayer () {
+		if (art === null) { art = {}; loadArt(); }
+		const T = 48; const W = S.map.w; const H = S.map.h;
+		mapLayer = document.createElement("canvas"); mapLayer.width = W * T; mapLayer.height = H * T;
+		const g = mapLayer.getContext("2d");
+		const crypt = S.scenario.theme === "crypt";
+		const tileAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? "#" : S.map.tiles[y][x];
+		const floor = (x, y, base) => {
+			g.fillStyle = base; g.fillRect(x * T, y * T, T, T);
+			for (let i = 0; i < 10; i++) { g.fillStyle = `rgba(${crypt ? "255,255,255" : "0,40,0"},${0.03 + rand(x, y, i) * 0.05})`; g.fillRect(x * T + rand(x, y, i + 9) * T, y * T + rand(x, y, i + 19) * T, 2 + rand(x, y, i) * 5, 2 + rand(y, x, i) * 5); }
+			if (crypt) { g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 1; g.strokeRect(x * T + .5, y * T + .5, T - 1, T - 1); if (rand(x, y, 3) > .7) { g.beginPath(); g.moveTo(x * T + rand(x, y, 4) * T, y * T); g.lineTo(x * T + rand(x, y, 5) * T, y * T + T * .6); g.stroke(); } }
+		};
+		const texture = (kind, x, y) => {
+			const im = pickArt(kind, x, y); if (!im) return false;
+			// sample a tile-sized window of the texture so neighbouring squares don't repeat
+			const sw = Math.min(im.width, im.height) / 2; const sx = (x * sw / 2) % Math.max(1, im.width - sw); const sy = (y * sw / 2) % Math.max(1, im.height - sw);
+			g.drawImage(im, sx, sy, sw, sw, x * T, y * T, T, T); return true;
+		};
+		const prop = (kind, x, y, scale = 1, n = 0) => {
+			const im = pickArt(kind, x, y, n); if (!im) return false;
+			const sz = T * scale; const rot = Math.floor(rand(x, y, 7 + n) * 4) * Math.PI / 2;
+			g.save(); g.translate(x * T + T / 2, y * T + T / 2); g.rotate(rot); g.drawImage(im, -sz / 2, -sz / 2, sz, sz); g.restore(); return true;
+		};
+		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+			const t = tileAt(x, y);
+			const base = t === "#" ? "wall" : t === "," ? "dirt" : t === "~" || t === "W" ? "water" : t === "=" ? "wood" : crypt ? "stone" : "grass";
+			if (base !== "water" && texture(base, x, y)) {  // water is always drawn by hand: one pool, not a patchwork of photos
+				if (t === "#") { const nearFloor = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tileAt(x + dx, y + dy) !== "#"); if (!nearFloor) { g.fillStyle = "rgba(0,0,0,.65)"; g.fillRect(x * T, y * T, T, T); } }
+				if (t === "W") { g.fillStyle = "rgba(0,20,60,.35)"; g.fillRect(x * T, y * T, T, T); }
+				if (["x"].includes(t) && prop("bush", x, y, 1.1)) continue;
+				if (t === "r" && prop("rubble", x, y, 1)) continue;
+				if (t === "s" && prop("stairs", x, y, 1)) continue;
+				if (t === "c" && (prop(crypt ? "coffin" : "crate", x, y, 1) || prop("crate", x, y, 1))) continue;
+				if (t === "D" && prop("door", x, y, 1)) continue;
+				if (!["x", "r", "s", "c", "D"].includes(t)) continue;
+			}
+			const ground = crypt ? `hsl(30,6%,${28 + rand(x, y) * 6}%)` : `hsl(${95 + rand(x, y) * 15},32%,${26 + rand(x, y, 1) * 6}%)`;
+			if (t === "#") {
+				const nearFloor = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tileAt(x + dx, y + dy) !== "#");
+				g.fillStyle = nearFloor ? `hsl(30,8%,${14 + rand(x, y) * 4}%)` : "#0b0908"; g.fillRect(x * T, y * T, T, T);
+				if (nearFloor) { g.fillStyle = "rgba(255,255,255,.05)"; for (let i = 0; i < 3; i++) g.fillRect(x * T + 3, y * T + 4 + i * 15, T - 6, 10); }
+				continue;
+			}
+			if (t === ",") { g.fillStyle = `hsl(32,28%,${33 + rand(x, y) * 6}%)`; g.fillRect(x * T, y * T, T, T); for (let i = 0; i < 6; i++) { g.fillStyle = "rgba(0,0,0,.12)"; g.beginPath(); g.arc(x * T + rand(x, y, i) * T, y * T + rand(x, y, i + 5) * T, 1.5 + rand(x, y, i + 2) * 2, 0, 7); g.fill(); } continue; }
+			if (t === "~" || t === "W") {
+				// still water: a smooth colour field (the light comes from the pool's centre) with a few scattered ripples
+				const isW = (xx, yy) => ["~", "W"].includes(tileAt(xx, yy));
+				const L = (crypt ? 12 : 23) - (t === "W" ? 4 : 0);
+				g.fillStyle = crypt ? `hsl(188,26%,${L}%)` : `hsl(200,42%,${L}%)`;
+				g.fillRect(x * T, y * T, T, T);
+				// soft darker blotches that cross the squares, so the pool reads as one surface
+				for (let i = 0; i < 3; i++) { const bx = x * T + rand(x, y, 30 + i) * T; const by = y * T + rand(x, y, 33 + i) * T; const br = T * (.5 + rand(x, y, 36 + i) * .7); const gb = g.createRadialGradient(bx, by, 0, bx, by, br); gb.addColorStop(0, `rgba(0,${crypt ? 10 : 15},${crypt ? 12 : 30},.22)`); gb.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gb; g.save(); g.beginPath(); g.rect(x * T, y * T, T, T); g.clip(); g.fillRect(x * T, y * T, T, T); g.restore(); }
+				g.strokeStyle = crypt ? "rgba(170,215,210,.10)" : "rgba(190,225,255,.14)"; g.lineWidth = 1.5;
+				if (rand(x, y, 11) > .45) { const rx = x * T + 8 + rand(x, y, 12) * (T - 16); const ry = y * T + 8 + rand(x, y, 13) * (T - 16); const rr = 4 + rand(x, y, 14) * 8; g.beginPath(); g.ellipse(rx, ry, rr, rr * .45, 0, 0, 7); g.stroke(); if (rr > 8) { g.beginPath(); g.ellipse(rx, ry, rr * .5, rr * .22, 0, 0, 7); g.stroke(); } }
+				continue;
+			}
+			if (t === "=") { g.fillStyle = "#6b4a2b"; g.fillRect(x * T, y * T, T, T); g.strokeStyle = "#3d2814"; g.lineWidth = 2; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(x * T + i * 12 + 1, y * T); g.lineTo(x * T + i * 12 + 1, y * T + T); g.stroke(); } continue; }
+			floor(x, y, ground);
+			if (t === "x") { for (let i = 0; i < 7; i++) { g.fillStyle = `hsl(${85 + rand(x, y, i) * 30},35%,${22 + rand(x, y, i + 1) * 12}%)`; g.beginPath(); g.arc(x * T + 6 + rand(x, y, i) * (T - 12), y * T + 6 + rand(x, y, i + 3) * (T - 12), 5 + rand(x, y, i + 6) * 5, 0, 7); g.fill(); } }
+			if (t === "r") { for (let i = 0; i < 6; i++) { g.fillStyle = `hsl(30,5%,${30 + rand(x, y, i) * 20}%)`; g.beginPath(); g.arc(x * T + 6 + rand(x, y, i) * (T - 12), y * T + 6 + rand(x, y, i + 3) * (T - 12), 3 + rand(x, y, i + 6) * 4, 0, 7); g.fill(); } }
+			if (t === "s") { for (let i = 0; i < 4; i++) { g.fillStyle = `rgba(0,0,0,${0.12 + i * 0.08})`; g.fillRect(x * T, y * T + i * 12, T, 12); } }
+			if (t === "c") { g.fillStyle = "#5a5048"; g.fillRect(x * T + 6, y * T + 8, T - 12, T - 16); g.strokeStyle = "#2a241f"; g.lineWidth = 2; g.strokeRect(x * T + 6, y * T + 8, T - 12, T - 16); g.fillStyle = "rgba(255,255,255,.08)"; g.fillRect(x * T + 10, y * T + 12, T - 20, 6); }
+			if (t === "D") { g.fillStyle = "#5b3b1e"; g.fillRect(x * T + 4, y * T + T / 2 - 6, T - 8, 12); g.fillStyle = "#c9a14b"; g.fillRect(x * T + T / 2 - 2, y * T + T / 2 - 2, 4, 4); }
+		}
+		// pool edges: a stone lip and a shadow along the banks
+		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+			const t = tileAt(x, y); if (t !== "~" && t !== "W") continue;
+			for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+				if (["~", "W"].includes(tileAt(x + dx, y + dy))) continue;
+				const sx = dx === 1 ? x * T + T : x * T; const sy = dy === 1 ? y * T + T : y * T;
+				const gr = dx ? g.createLinearGradient(sx, 0, sx - dx * 22, 0) : g.createLinearGradient(0, sy, 0, sy - dy * 22);
+				gr.addColorStop(0, "rgba(0,0,0,.55)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+				g.fillStyle = gr; if (dx) g.fillRect(dx === 1 ? sx - 22 : sx, y * T, 22, T); else g.fillRect(x * T, dy === 1 ? sy - 22 : sy, T, 22);
+				g.fillStyle = crypt ? "#6f665c" : "#7c7a6e"; if (dx) g.fillRect(sx - 2, y * T, 4, T); else g.fillRect(x * T, sy - 2, T, 4);
+				g.fillStyle = "rgba(255,255,255,.12)"; if (dx) g.fillRect(sx - (dx === 1 ? -1 : 2), y * T, 1, T); else g.fillRect(x * T, sy - (dy === 1 ? -1 : 2), T, 1);
+			}
+		}
+		// trees, pillars, boulders drawn last so they overlap neighbouring squares
+		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+			const t = tileAt(x, y); const cx = x * T + T / 2; const cy = y * T + T / 2;
+			if (t === "T" && prop("tree", x, y, 2.1)) continue;
+			if (t === "p" && prop(crypt ? "pillar" : "rock", x, y, 1.05)) continue;
+			if (t === "T") {
+				g.fillStyle = "rgba(0,0,0,.35)"; g.beginPath(); g.arc(cx + 5, cy + 6, T * .62, 0, 7); g.fill();
+				const hue = 100 + rand(x, y) * 30;
+				for (let i = 0; i < 5; i++) { g.fillStyle = `hsl(${hue},38%,${16 + i * 4}%)`; g.beginPath(); g.arc(cx + (rand(x, y, i) - .5) * 10 - i, cy + (rand(x, y, i + 4) - .5) * 10 - i, T * (.6 - i * .08), 0, 7); g.fill(); }
+			}
+			if (t === "p") {
+				g.fillStyle = "rgba(0,0,0,.4)"; g.beginPath(); g.arc(cx + 4, cy + 5, T * .42, 0, 7); g.fill();
+				const grd = g.createRadialGradient(cx - 6, cy - 6, 2, cx, cy, T * .45); grd.addColorStop(0, crypt ? "#a59a8c" : "#9a9a92"); grd.addColorStop(1, crypt ? "#4a423a" : "#4b4d48");
+				g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, T * .42, 0, 7); g.fill();
+			}
+		}
+		// grid
+		g.strokeStyle = "rgba(0,0,0,.22)"; g.lineWidth = 1;
+		for (let x = 0; x <= W; x++) { g.beginPath(); g.moveTo(x * T + .5, 0); g.lineTo(x * T + .5, H * T); g.stroke(); }
+		for (let y = 0; y <= H; y++) { g.beginPath(); g.moveTo(0, y * T + .5); g.lineTo(W * T, y * T + .5); g.stroke(); }
+		draw();
+	}
+
+	const portraits = new Map();
+	// pictures are shrunk once to at most 512 px (FA art can be 4000 px and several MB) and kept as canvases the GPU reuses;
+	// the grey version for the dead is made once too (ctx.filter is very slow)
+	const TEX = 512;
+	const imgOf = (src, gray = false) => {
+		if (!src) return null;
+		let e = portraits.get(src);
+		if (!e) {
+			e = {ready: false, img: null, gray: null}; portraits.set(src, e);
+			const im = new Image();
+			im.onload = () => {
+				const k = Math.min(1, TEX / Math.max(im.naturalWidth, im.naturalHeight));
+				const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+				const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(im, 0, 0, c.width, c.height);
+				e.img = c; e.ready = true; draw();
+			};
+			im.src = src;
+		}
+		if (!e.ready) return null;
+		if (!gray) return e.img;
+		if (!e.gray) {
+			const c = document.createElement("canvas"); c.width = e.img.width; c.height = e.img.height;
+			const g = c.getContext("2d"); g.drawImage(e.img, 0, 0);
+			try { const d = g.getImageData(0, 0, c.width, c.height); const a = d.data; for (let i = 0; i < a.length; i += 4) { const v = (a[i] * .3 + a[i + 1] * .59 + a[i + 2] * .11) * .55; a[i] = a[i + 1] = a[i + 2] = v; } g.putImageData(d, 0, 0); } catch (err) { /* keep colour */ }
+			e.gray = c;
+		}
+		return e.gray;
+	};
+	const portrait = (u, gray) => imgOf(u.portrait, gray);
+	const tokenImg = (u, gray) => imgOf(u.token?.url || (typeof u.token === "string" ? u.token : null), gray);
+
+	function areaCells (area, origin, point) {
+		const out = [];
+		const sz = area.size / 5;
+		for (let y = 0; y < S.map.h; y++) for (let x = 0; x < S.map.w; x++) {
+			const px = x + .5; const py = y + .5;
+			let inside = false;
+			if (area.shape === "sphere" || area.shape === "cylinder") inside = Math.hypot(px - (point[0] + .5), py - (point[1] + .5)) <= sz + .01;
+			else if (area.shape === "cube") inside = x >= point[0] && x < point[0] + sz && y >= point[1] && y < point[1] + sz;
+			else {
+				const [ox, oy] = origin; const vx = point[0] + .5 - ox; const vy = point[1] + .5 - oy; const vl = Math.hypot(vx, vy) || 1;
+				const wx = px - ox; const wy = py - oy; const along = (wx * vx + wy * vy) / vl; const across = Math.abs(wx * vy - wy * vx) / vl;
+				inside = area.shape === "cone" ? along > 0 && along <= sz + .01 && across <= along / 2 + .35 : along > 0 && along <= sz + .01 && across <= (area.width || 5) / 10 + .15;
+			}
+			if (inside) out.push([x, y]);
+		}
+		return out;
+	}
+
+	// draw() asks for a frame; many calls in the same frame (mouse, state, pictures loading) cost one redraw
+	let framePending = false;
+	function draw () { if (framePending) return; framePending = true; requestAnimationFrame(() => { framePending = false; drawNow(); }); }
+	function drawNow () {
+		window.__dtFrames = (window.__dtFrames || 0) + 1;
+		if (!S || !mapLayer) return;
+		const dpr = devicePixelRatio;
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.clearRect(0, 0, cv.width, cv.height);
+		ctx.imageSmoothingEnabled = true;
+		const s = view.s;
+		ctx.drawImage(mapLayer, view.ox, view.oy, S.map.w * s, S.map.h * s);
+		const c = cur();
+		const X = x => view.ox + x * s; const Y = y => view.oy + y * s;
+		// reachable squares
+		if (iControl() && !mode && S.options?.move) {
+			for (const [x, y, cost] of S.options.move) { ctx.fillStyle = cost > (S.budget.move - (S.budget.speed || 0) * 0) ? "rgba(255,255,255,.05)" : "rgba(120,190,255,.16)"; ctx.fillRect(X(x) + 1, Y(y) + 1, s - 2, s - 2); }
+			if (hover) { const m = S.options.move.find(([x, y]) => x === hover[0] && y === hover[1]); if (m) { ctx.strokeStyle = "#9fd0ff"; ctx.lineWidth = 2; ctx.strokeRect(X(m[0]) + 1, Y(m[1]) + 1, s - 2, s - 2); ctx.fillStyle = "#fff"; ctx.font = `${Math.max(10, s * .28)}px sans-serif`; ctx.fillText(`${m[2]} ft`, X(m[0]) + 3, Y(m[1]) + s * .32); } }
+		}
+		// area template
+		if (mode && mode.sp && !mode.sp.area && needsPointSafe(mode) && hover && c) {
+			ctx.strokeStyle = "rgba(160,210,255,.6)"; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.arc(X(c.x + c.size / 2), Y(c.y + c.size / 2), ((mode.sp.range || 30) / 5 + c.size / 2) * s, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+			ctx.fillStyle = "rgba(160,210,255,.35)"; ctx.fillRect(X(hover[0]), Y(hover[1]), s, s);
+		}
+		if (mode && mode.sp?.area && hover && c) {
+			const area = mode.sp.area;
+			const self = area.self || mode.kind === "special" && ["cone", "line"].includes(area.shape);
+			const origin = [c.x + c.size / 2, c.y + c.size / 2];
+			const pt = area.shape === "sphere" && area.self ? [c.x, c.y] : hover;
+			const cellsIn = areaCells(area, origin, pt);
+			ctx.fillStyle = "rgba(255,110,40,.38)"; ctx.strokeStyle = "rgba(255,170,90,.9)"; ctx.lineWidth = 1;
+			for (const [x, y] of cellsIn) { ctx.fillRect(X(x), Y(y), s, s); ctx.strokeRect(X(x) + .5, Y(y) + .5, s - 1, s - 1); }
+			if (!self && mode.sp.range) { ctx.strokeStyle = "rgba(255,200,120,.5)"; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.arc(X(origin[0]), Y(origin[1]), (mode.sp.range / 5 + c.size / 2) * s, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+		}
+		// units
+		const now = performance.now();
+		const sorted = [...S.units].sort((a, b) => (a.dead ? -1 : 0) - (b.dead ? -1 : 0));
+		let moving = false;
+		for (const u of sorted) {
+			const dsp = displayOf(u, now);
+			if (dsp) { anim.set(u.id, {x: dsp.x, y: dsp.y}); moving = true; }
+			else {
+				// no walk queued (the DM dragged it, setup...): a short glide
+				const a = anim.get(u.id) || {x: u.x, y: u.y};
+				const nx = a.x + (u.x - a.x) * 0.25; const ny = a.y + (u.y - a.y) * 0.25;
+				const done = Math.abs(nx - u.x) < .02 && Math.abs(ny - u.y) < .02;
+				anim.set(u.id, done ? {x: u.x, y: u.y} : {x: nx, y: ny});
+				if (!done) moving = true;
+			}
+			const p = anim.get(u.id);
+			ctx.save(); if (dsp && dsp.alpha < 1) ctx.globalAlpha = Math.max(0, dsp.alpha);
+			const cx = X(p.x + u.size / 2); const cy = Y(p.y + u.size / 2); const r = s * u.size * .42;
+			const chosenN = mode?.chosen ? mode.chosen.filter(i => i === u.id).length : 0;
+			const targetable = mode?.targets?.includes(u.id) || (mode?.kind === "help" && (mode.step === 1 ? u.side === c?.side && u.id !== c.id : u.side !== c?.side));
+			if (u.dead) { ctx.globalAlpha = .45; }
+			const col = u.side === "party" ? "#3d79c2" : u.side === "enemy" ? "#b33a2e" : "#8a8a8a";
+			const hasArt = !portrait(u) && tokenImg(u);
+			// no side-coloured ring: art tokens stand on their own (they bring their shadow); discs and portraits get a soft shadow only
+			if (!hasArt) { ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.beginPath(); ctx.arc(cx + 2, cy + 3, r, 0, 7); ctx.fill(); }
+			if (!hasArt && !portrait(u)) { ctx.fillStyle = u.dead ? "#333" : "#1b1712"; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill(); }
+			const im = portrait(u); const tk = !im ? tokenImg(u) : null;
+			if (im) { ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.clip(); ctx.drawImage(u.dead ? portrait(u, true) : im, cx - r, cy - r, 2 * r, 2 * r); ctx.restore(); }
+			else if (tk) {
+				// art-pack token: drawn at its own scale (FA "ScaleNNN" art overflows the creature's squares), resizable by the DM,
+				// and turned to where the creature faces (the art looks down, towards the bottom of the map, at 0°)
+				const R = s * (u.token?.scale || u.size) * (u.tokenScale || 1) * .5;
+				const ang = facingOf(u, dsp, now);
+				ctx.save();
+				ctx.translate(cx, cy); if (ang) ctx.rotate(ang * Math.PI / 180);
+				ctx.drawImage(u.dead ? tokenImg(u, true) : tk, -R, -R, 2 * R, 2 * R); ctx.restore();
+			}
+			else { ctx.fillStyle = u.dead ? "#777" : u.side === "party" ? "#9cc3f0" : u.side === "enemy" ? "#f0a198" : "#efe3cc"; ctx.font = `bold ${Math.max(10, r * .8)}px Georgia`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(u.dead ? "✝" : u.name.split(/\s+/).map(w => w[0]).filter(ch => /[A-Za-z]/.test(ch)).slice(0, 2).join("") + (u.name.match(/ (\d+)$/)?.[1] || ""), cx, cy + 1); }
+			if (u.id === S.current) { ctx.strokeStyle = "#ffd36b"; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.arc(cx, cy, r + 5, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+			if (u.id === selected) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, r + 3, 0, 7); ctx.stroke(); }
+			if (targetable) { ctx.strokeStyle = "#ff6b4a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, r + 4, 0, 7); ctx.stroke(); }
+			if (chosenN) { ctx.fillStyle = "#ffd36b"; ctx.beginPath(); ctx.arc(cx + r * .8, cy - r * .8, Math.max(7, s * .18), 0, 7); ctx.fill(); ctx.fillStyle = "#000"; ctx.font = `bold ${Math.max(9, s * .22)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(chosenN), cx + r * .8, cy - r * .8 + 1); }
+			// hp bar and conditions
+			if (!u.dead) {
+				const frac = u.hp != null ? Math.max(0, u.hp / u.maxHp) : u.status === "healthy" ? 1 : u.status === "bloodied" ? .45 : 0;
+				ctx.fillStyle = "#000a"; ctx.fillRect(cx - r, cy + r + 2, 2 * r, 4);
+				ctx.fillStyle = frac < .35 ? "#c2473a" : frac < .7 ? "#d7a548" : "#5aa35a"; ctx.fillRect(cx - r, cy + r + 2, 2 * r * frac, 4);
+				if (u.conditions.length) { ctx.fillStyle = "#e6c06b"; ctx.font = `${Math.max(9, s * .22)}px sans-serif`; ctx.textAlign = "center"; ctx.fillText(u.conditions.map(cn => cn[0].toUpperCase()).join(""), cx, cy - r - 4); }
+				if (u.hidden) { ctx.fillStyle = "#fff9"; ctx.font = `${Math.max(9, s * .22)}px sans-serif`; ctx.fillText("hidden", cx, cy - r - 4); }
+			}
+			ctx.globalAlpha = 1; ctx.restore();
+			if (s >= 26 && (hover && hover[0] >= u.x && hover[0] < u.x + u.size && hover[1] >= u.y && hover[1] < u.y + u.size)) {
+				ctx.font = "12px sans-serif"; ctx.textAlign = "center"; const w = ctx.measureText(u.name).width + 10;
+				ctx.fillStyle = "#000c"; ctx.fillRect(cx - w / 2, cy - r - 24, w, 16); ctx.fillStyle = "#fff"; ctx.fillText(u.name, cx, cy - r - 12);
+			}
+		}
+		// lingering areas
+		for (const z of S.zones || []) {
+			const o = unitById(z.owner); if (!o) continue;
+			if (z.kind === "spiritGuardians") { const p = anim.get(o.id) || o; ctx.fillStyle = "rgba(255,230,140,.10)"; ctx.strokeStyle = "rgba(255,230,140,.5)"; ctx.beginPath(); ctx.arc(X(p.x + o.size / 2), Y(p.y + o.size / 2), (3 + o.size / 2) * s, 0, 7); ctx.fill(); ctx.stroke(); }
+			if (z.kind === "stinkingCloud" && z.point) { for (let i = 0; i < 14; i++) { const a = i / 14 * 7; const rr = (z.area.size / 5) * s * (.4 + .5 * rand(i, 3)); ctx.fillStyle = "rgba(150,190,60,.13)"; ctx.beginPath(); ctx.arc(X(z.point.x + .5) + Math.cos(a) * rr * .6, Y(z.point.y + .5) + Math.sin(a) * rr * .6, rr * .55, 0, 7); ctx.fill(); } }
+		}
+		// vision: squares the viewer's characters can't see are darker (never black)
+		const vis = visibleCells();
+		if (vis) {
+			// one pixel per square, drawn scaled up in a single call
+			if (shade.set !== vis) {
+				const W = S.map.w; const H = S.map.h;
+				const c = shade.cv || document.createElement("canvas"); c.width = W; c.height = H;
+				const g = c.getContext("2d"); const d = g.createImageData(W, H);
+				for (let i = 0; i < W * H; i++) if (!vis.has(i)) { d.data[i * 4] = 5; d.data[i * 4 + 1] = 5; d.data[i * 4 + 2] = 15; d.data[i * 4 + 3] = 140; }
+				g.putImageData(d, 0, 0); shade.cv = c; shade.set = vis;
+			}
+			ctx.save(); ctx.imageSmoothingEnabled = false; ctx.drawImage(shade.cv, X(0), Y(0), S.map.w * s, S.map.h * s); ctx.restore();
+		}
+		if (drawFx(now)) moving = true;
+		if (turning) { moving = true; turning = false; }
+		// floating numbers
+		for (let i = floaters.length - 1; i >= 0; i--) {
+			const f = floaters[i]; const age = (now - f.t) / 1400;
+			if (age > 1) { floaters.splice(i, 1); continue; }
+			ctx.globalAlpha = 1 - age; ctx.fillStyle = f.color; ctx.font = `bold ${Math.max(12, s * .45)}px Georgia`; ctx.textAlign = "center";
+			ctx.fillText(f.text, X(f.x), Y(f.y) - age * s * 1.2); ctx.globalAlpha = 1; moving = true;
+		}
+		if (moving) draw();
+	}
+
+	/* ====================== line of sight ====================== */
+
+	const OPAQUE = new Set(["#", "p"]); // same as the rules engine: trees and creatures give cover, they don't block sight
+	let visCache = {key: null, set: null};
+	const shade = {cv: null, set: null};
+	function viewers () {
+		if (!S) return [];
+		if (me.role === "dm") { const u = unitById(selected); return u && dmVision ? [u] : []; }
+		const mine = S.units.filter(u => u.owner === me.id && !u.dead && (u.hp == null || u.hp > 0));
+		return mine.length ? mine : S.units.filter(u => u.side === "party" && !u.dead && (u.hp == null || u.hp > 0));
+	}
+	function visibleCells () {
+		const vs = viewers();
+		if (!vs.length) return null;
+		const key = vs.map(u => `${u.id}:${u.x},${u.y},${u.vision}`).join("|");
+		if (visCache.key === key) return visCache.set;
+		const set = new Set(); const W = S.map.w; const H = S.map.h;
+		const tileAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? "#" : S.map.tiles[y][x];
+		for (const u of vs) {
+			const R = (u.vision || 60) / 5; const cx = u.x + u.size / 2; const cy = u.y + u.size / 2;
+			for (let y = Math.max(0, Math.floor(cy - R - 1)); y <= Math.min(H - 1, Math.ceil(cy + R)); y++) for (let x = Math.max(0, Math.floor(cx - R - 1)); x <= Math.min(W - 1, Math.ceil(cx + R)); x++) {
+				if (Math.hypot(x + .5 - cx, y + .5 - cy) > R + .5) continue;
+				// walk the line from the eyes to the square: opaque squares block what lies behind them
+				const n = Math.ceil(Math.hypot(x + .5 - cx, y + .5 - cy) * 3); let ok = true;
+				for (let i = 1; i < n; i++) { const px = Math.floor(cx + (x + .5 - cx) * i / n); const py = Math.floor(cy + (y + .5 - cy) * i / n); if ((px !== x || py !== y) && !(px >= u.x && px < u.x + u.size && py >= u.y && py < u.y + u.size) && OPAQUE.has(tileAt(px, py))) { ok = false; break; } }
+				if (ok) set.add(y * W + x);
+			}
+		}
+		visCache = {key, set};
+		return set;
+	}
+	let dmVision = false;
+
+	/* ====================== spell and attack animations ====================== */
+
+	const FXC = {fire: "#ff7a2a", cold: "#9fe0ff", lightning: "#fff36b", force: "#c58bff", radiant: "#ffe590", necrotic: "#7fd17a", acid: "#a6f03c", poison: "#7ccf3a", thunder: "#dfe6ff", psychic: "#ff7ad9", heal: "#8fe08f", magic: "#d9b8ff", piercing: "#efe6d6", slashing: "#efe6d6", bludgeoning: "#efe6d6"};
+	const fxq = []; let fxNext = 0;
+	function queueFx (f) {
+		const now = performance.now();
+		const t0 = Math.max(now, fxNext);
+		const dur = f.type === "move" ? Math.min(2600, 170 * (f.path.length - 1)) : {bolt: 520, arrow: 380, slash: 360, touch: 420, area: 900, heal: 900, cast: 600, teleport: 1100, shield: 700, summon: 900, cond: 600}[f.type] || 600;
+		const e = {...f, t0, dur, color: FXC[f.dmg] || (f.type === "heal" ? FXC.heal : FXC.magic)};
+		if (f.type === "move" || f.type === "teleport") { if (!walks.has(f.to)) walks.set(f.to, []); walks.get(f.to).push(e); }
+		if (f.type !== "move") fxq.push(e);
+		fxNext = t0 + (["cast", "cond"].includes(f.type) ? 160 : ["move", "teleport"].includes(f.type) ? dur : dur * .7);
+	}
+	let turning = false;
+	const shownFacing = new Map(); // uid -> angle on screen (turns smoothly towards the target angle)
+	function facingOf (u, dsp, now) {
+		let target = u.facing || 0;
+		if (dsp?.dir != null) target = dsp.dir;
+		let a = shownFacing.has(u.id) ? shownFacing.get(u.id) : target;
+		let d = ((target - a) % 360 + 540) % 360 - 180;
+		a = Math.abs(d) < 1 ? target : a + d * .25; if (Math.abs(d) >= 1) turning = true;
+		shownFacing.set(u.id, a);
+		return a;
+	}
+	/* where a unit is drawn now: walking along its path square by square, or fading out and in when it teleports */
+	const walks = new Map(); // uid -> queued move/teleport animations
+	function displayOf (u, now) {
+		const q = walks.get(u.id);
+		while (q?.length && now > q[0].t0 + q[0].dur) q.shift();
+		if (!q?.length) { walks.delete(u.id); return null; }
+		const w = q[0];
+		const k = Math.max(0, (now - w.t0) / w.dur);
+		if (w.type === "teleport") return k < .5 ? {x: w.a.x, y: w.a.y, alpha: 1 - k * 2} : {x: w.b.x, y: w.b.y, alpha: (k - .5) * 2};
+		const n = w.path.length - 1; const f = k * n; const i = Math.min(n - 1, Math.floor(f)); const t = f - i;
+		const ease = t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2; // a little step per square
+		const a = w.path[i]; const b = w.path[i + 1];
+		return {x: a[0] + (b[0] - a[0]) * (.35 * t + .65 * ease), y: a[1] + (b[1] - a[1]) * (.35 * t + .65 * ease), alpha: 1, dir: Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI - 90};
+	}
+	const posOf = id => { const u = unitById(id); if (!u) return null; const a = anim.get(u.id) || u; return [a.x + u.size / 2, a.y + u.size / 2, u.size]; };
+	function drawFx (now) {
+		const s = view.s; const X = x => view.ox + x * s; const Y = y => view.oy + y * s;
+		let active = false;
+		for (let i = fxq.length - 1; i >= 0; i--) {
+			const f = fxq[i]; const k = (now - f.t0) / f.dur;
+			if (k < 0) { active = true; continue; }
+			if (k > 1) { fxq.splice(i, 1); continue; }
+			active = true;
+			const a = f.from ? posOf(f.from) : null; const b = f.to ? posOf(f.to) : null;
+			ctx.save(); ctx.globalCompositeOperation = "lighter";
+			if ((f.type === "bolt" || f.type === "arrow") && a && b) {
+				const p = Math.min(1, k * 1.25); const x = a[0] + (b[0] - a[0]) * p; const y = a[1] + (b[1] - a[1]) * p;
+				if (f.type === "arrow") { const ang = Math.atan2(b[1] - a[1], b[0] - a[0]); ctx.strokeStyle = "#f2e6cf"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(x) - Math.cos(ang) * s * .35, Y(y) - Math.sin(ang) * s * .35); ctx.lineTo(X(x), Y(y)); ctx.stroke(); }
+				else if (f.dmg === "lightning") { ctx.strokeStyle = f.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(X(a[0]), Y(a[1])); for (let j = 1; j <= 8; j++) { const q = Math.min(p, j / 8); ctx.lineTo(X(a[0] + (b[0] - a[0]) * q) + (rand(j, now | 0) - .5) * s * .5, Y(a[1] + (b[1] - a[1]) * q) + (rand(now | 0, j) - .5) * s * .5); } ctx.stroke(); }
+				else { for (let j = 0; j < 10; j++) { const q = Math.max(0, p - j * .035); const tx = a[0] + (b[0] - a[0]) * q; const ty = a[1] + (b[1] - a[1]) * q; ctx.fillStyle = f.color; ctx.globalAlpha = (1 - j / 10) * .8; ctx.beginPath(); ctx.arc(X(tx), Y(ty), s * (.16 - j * .012), 0, 7); ctx.fill(); } }
+				if (p >= 1 && f.hit !== false) { const e = (k - .8) / .2; ctx.globalAlpha = 1 - e; ctx.fillStyle = f.color; ctx.beginPath(); ctx.arc(X(b[0]), Y(b[1]), s * (.3 + e * .5), 0, 7); ctx.fill(); }
+			}
+			if ((f.type === "slash" || f.type === "touch") && b) {
+				ctx.strokeStyle = f.type === "touch" ? f.color : "#fff3d6"; ctx.lineWidth = Math.max(2, s * .08); ctx.globalAlpha = 1 - k;
+				ctx.beginPath(); ctx.arc(X(b[0]), Y(b[1]), s * b[2] * .55, -2.2 + k * 2.5, -1.2 + k * 2.5); ctx.stroke();
+				if (f.hit === false) { ctx.globalAlpha = .6 * (1 - k); }
+			}
+			if (f.type === "area" && f.area && f.point) {
+				const sz = f.area.size / 5; ctx.globalAlpha = (1 - k) * .75; ctx.fillStyle = f.color;
+				const grow = Math.min(1, k * 2.2);
+				if (f.area.shape === "sphere" || f.area.shape === "cylinder") { const c = f.area.self && a ? a : [f.point.x + .5, f.point.y + .5]; const g2 = ctx.createRadialGradient(X(c[0]), Y(c[1]), 0, X(c[0]), Y(c[1]), sz * s * grow + 1); g2.addColorStop(0, "#fff"); g2.addColorStop(.35, f.color); g2.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g2; ctx.beginPath(); ctx.arc(X(c[0]), Y(c[1]), sz * s * grow + 1, 0, 7); ctx.fill(); }
+				else if (f.area.shape === "cube") { const ox = f.area.self && a ? a[0] - sz / 2 : f.point.x; const oy = f.area.self && a ? a[1] - sz / 2 : f.point.y; ctx.fillRect(X(ox), Y(oy), sz * s, sz * s * grow); }
+				else if (a) {
+					const ang = Math.atan2(f.point.y + .5 - a[1], f.point.x + .5 - a[0]); const L = sz * s * grow;
+					ctx.beginPath(); ctx.moveTo(X(a[0]), Y(a[1]));
+					if (f.area.shape === "cone") { ctx.arc(X(a[0]), Y(a[1]), L, ang - .46, ang + .46); }
+					else { const w = (f.area.width || 5) / 10 * s; ctx.lineTo(X(a[0]) + Math.cos(ang + 1.57) * w, Y(a[1]) + Math.sin(ang + 1.57) * w); ctx.lineTo(X(a[0]) + Math.cos(ang) * L + Math.cos(ang + 1.57) * w, Y(a[1]) + Math.sin(ang) * L + Math.sin(ang + 1.57) * w); ctx.lineTo(X(a[0]) + Math.cos(ang) * L - Math.cos(ang + 1.57) * w, Y(a[1]) + Math.sin(ang) * L - Math.sin(ang + 1.57) * w); ctx.lineTo(X(a[0]) - Math.cos(ang + 1.57) * w, Y(a[1]) - Math.sin(ang + 1.57) * w); }
+					ctx.closePath(); ctx.fill();
+				}
+			}
+			if ((f.type === "heal" || f.type === "summon") && b) { for (let j = 0; j < 12; j++) { const ang = j / 12 * 6.28; const rr = s * b[2] * (.3 + .3 * rand(j, 2)); ctx.globalAlpha = 1 - k; ctx.fillStyle = f.type === "heal" ? FXC.heal : "#ffe9a8"; ctx.beginPath(); ctx.arc(X(b[0]) + Math.cos(ang) * rr, Y(b[1]) + Math.sin(ang) * rr - k * s * .9, s * .07, 0, 7); ctx.fill(); } }
+			if (f.type === "cast" && a) { ctx.globalAlpha = (1 - k) * .8; ctx.strokeStyle = f.color; ctx.lineWidth = 2; for (let j = 0; j < 2; j++) { ctx.beginPath(); ctx.arc(X(a[0]), Y(a[1]), s * a[2] * (.55 + k * .5 + j * .15), now / 300 + j, now / 300 + j + 4.5); ctx.stroke(); } }
+			if (f.type === "shield" && b) { ctx.globalAlpha = (1 - k) * .9; ctx.strokeStyle = "#9fd0ff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(X(b[0]), Y(b[1]), s * b[2] * .62, 0, 7); ctx.stroke(); }
+			if (f.type === "cond" && b) { ctx.globalAlpha = (1 - k) * .7; ctx.strokeStyle = "#e6c06b"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(b[0]), Y(b[1]), s * b[2] * (.4 + k * .4), 0, 7); ctx.stroke(); }
+			if (f.type === "teleport" && f.a && f.b) {
+				// silvery mist: swirls in where the creature vanishes, then bursts where it reappears
+				const sz = (b?.[2] || 1);
+				for (const [pt, out] of [[f.a, true], [f.b, false]]) {
+					const kk = out ? Math.min(1, k * 1.6) : Math.max(0, (k - .4) / .6); if (kk <= 0) continue;
+					const cx0 = X(pt.x + sz / 2); const cy0 = Y(pt.y + sz / 2);
+					const g3 = ctx.createRadialGradient(cx0, cy0, 0, cx0, cy0, s * sz * (out ? .9 - kk * .5 : .3 + kk * .6));
+					g3.addColorStop(0, `rgba(235,240,255,${(out ? kk : 1 - kk) * .9})`); g3.addColorStop(1, "rgba(160,170,255,0)");
+					ctx.globalAlpha = 1; ctx.fillStyle = g3; ctx.beginPath(); ctx.arc(cx0, cy0, s * sz, 0, 7); ctx.fill();
+					for (let j = 0; j < 14; j++) {
+						const ang = j / 14 * 6.28 + (out ? kk * 4 : -kk * 2); const rr = s * sz * (out ? .9 * (1 - kk) + .1 : .15 + kk * .8) * (.6 + .4 * rand(j, 5));
+						ctx.globalAlpha = (out ? 1 - kk * .6 : 1 - kk) * .85; ctx.fillStyle = j % 3 ? "#dfe6ff" : "#b8c4ff";
+						ctx.beginPath(); ctx.arc(cx0 + Math.cos(ang) * rr, cy0 + Math.sin(ang) * rr - (out ? 0 : kk * s * .2), s * (.05 + .05 * rand(5, j)), 0, 7); ctx.fill();
+					}
+				}
+				// a faint streak between the two points
+				if (k > .3 && k < .7) { ctx.globalAlpha = (1 - Math.abs(k - .5) * 5) * .5; ctx.strokeStyle = "#cfd8ff"; ctx.lineWidth = 2; ctx.setLineDash([3, 6]); ctx.beginPath(); ctx.moveTo(X(f.a.x + sz / 2), Y(f.a.y + sz / 2)); ctx.lineTo(X(f.b.x + sz / 2), Y(f.b.y + sz / 2)); ctx.stroke(); ctx.setLineDash([]); }
+			}
+			ctx.restore();
+		}
+		return active;
+	}
+
+	/* ====================== input ====================== */
+
+	let drag = null; let pan = null;
+	cv.addEventListener("contextmenu", e => e.preventDefault());
+	cv.addEventListener("wheel", e => {
+		e.preventDefault();
+		if (e.shiftKey) { const u = unitById(selected); if (canTurn(u)) { turnUnit(u, (e.deltaY || e.deltaX) > 0 ? 15 : -15); return; } }
+		const r = cv.getBoundingClientRect(); const mx = e.clientX - r.left; const my = e.clientY - r.top;
+		const ns = Math.max(12, Math.min(90, view.s * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
+		view.ox = mx - (mx - view.ox) * ns / view.s; view.oy = my - (my - view.oy) * ns / view.s; view.s = ns; draw();
+	}, {passive: false});
+	cv.addEventListener("mousedown", e => {
+		const r = cv.getBoundingClientRect(); const [x, y] = toCell(e.clientX - r.left, e.clientY - r.top);
+		if (e.button === 2 || e.button === 1) { pan = {x: e.clientX, y: e.clientY, ox: view.ox, oy: view.oy}; return; }
+		const u = unitAt(x, y);
+		if (me.role === "dm" && S.phase !== "combat" && u && !mode) { drag = {uid: u.id}; return; }
+	});
+	window.addEventListener("mousemove", e => {
+		if (pan) { view.ox = pan.ox + e.clientX - pan.x; view.oy = pan.oy + e.clientY - pan.y; draw(); return; }
+		const r = cv.getBoundingClientRect();
+		if (e.target !== cv && !drag) return;
+		const c = toCell(e.clientX - r.left, e.clientY - r.top);
+		if (!hover || c[0] !== hover[0] || c[1] !== hover[1]) { hover = c; draw(); }
+	});
+	window.addEventListener("mouseup", e => {
+		if (pan) { pan = null; return; }
+		if (drag) { const r = cv.getBoundingClientRect(); const [x, y] = toCell(e.clientX - r.left, e.clientY - r.top); dmCmd({op: "place", uid: drag.uid, x, y}); drag = null; }
+	});
+	cv.addEventListener("click", e => {
+		if (!S) return;
+		const r = cv.getBoundingClientRect(); const [x, y] = toCell(e.clientX - r.left, e.clientY - r.top);
+		const u = unitAt(x, y);
+		if (mode) {
+			const c = cur();
+			if (mode.kind === "attack" && u && mode.targets.includes(u.id)) { cmd({t: "attack", attack: mode.id, target: u.id}); if (!(S.budget.attacksLeft > 1) && !S.budget.action) mode = null; return; }
+			if (mode.kind === "spell") {
+				const sp = mode.sp;
+				if (needsPoint(sp)) { mode.point = {x, y}; sendCast(); return; }
+				if (noTarget(sp)) return;
+				if (u && (mode.targets.includes(u.id) || (mode.meta.includes("distant") && sp.farTargets?.includes(u.id)))) {
+					const max = spellMax(mode);
+					if (!sp.beams && mode.chosen.includes(u.id)) { mode.chosen = mode.chosen.filter(i => i !== u.id); renderActions(); draw(); return; }
+					mode.chosen.push(u.id);
+					if (max === 1 || mode.chosen.length >= max) { sendCast(); return; }
+					renderActions(); draw();
+				}
+				return;
+			}
+			if (mode.kind === "special") {
+				if (mode.sp.area) { send({t: "cmd", cmd: {uid: S.current, t: "special", id: mode.id, point: {x, y}}}); mode = null; return; }
+				if (u && mode.targets.includes(u.id)) { send({t: "cmd", cmd: {uid: S.current, t: "special", id: mode.id, targets: [u.id]}}); mode = null; }
+				return;
+			}
+			if (mode.kind === "sustain" && u && mode.targets.includes(u.id)) { cmd({t: "sustain", id: mode.id, targets: [u.id]}); mode = null; return; }
+			if (mode.kind === "hasteAttack" && u && mode.targets.includes(u.id)) { cmd({t: "attack", attack: mode.id, target: u.id, haste: true}); mode = null; return; }
+			if (mode.kind === "shake" && u) { cmd({t: "shake", target: u.id}); mode = null; return; }
+			if (mode.kind === "help" && u) {
+				if (mode.step === 1 && u.side === c.side && u.id !== c.id) { mode.ally = u.id; mode.step = 2; hintText(); draw(); return; }
+				if (mode.step === 2 && u.side !== c.side) { cmd({t: "help", ally: mode.ally, target: u.id}); mode = null; return; }
+			}
+			return;
+		}
+		if (u) { selected = u.id; spawning = false; renderInfo(); draw(); }
+		if (iControl() && S.options.move.some(([mx, my]) => mx === x && my === y)) cmd({t: "move", x, y});
+	});
+	/* turning a token: Q / E (45°, with Shift 15°), Shift + mouse wheel, or the buttons on the card */
+	const canTurn = u => u && !u.dead && (me.role === "dm" || u.owner === me.id) && (portrait(u) ? false : !!tokenImg(u));
+	function turnUnit (u, by) {
+		if (!canTurn(u)) return;
+		const deg = (((u.facing || 0) + by) % 360 + 360) % 360;
+		u.facing = deg; draw();
+		send({t: "face", uid: u.id, deg});
+	}
+	window.addEventListener("keydown", e => {
+		if (document.activeElement && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+		if (e.key === "q" || e.key === "Q" || e.key === "e" || e.key === "E") { const u = unitById(selected) || (iControl() ? cur() : null); if (u) turnUnit(u, (e.key.toLowerCase() === "q" ? -1 : 1) * (e.shiftKey ? 15 : 45)); }
+	});
+	window.addEventListener("keydown", e => { if (e.key === "Escape") { mode = null; renderActions(); hintText(); draw(); } if (e.key === " " && iControl() && document.activeElement === document.body) { e.preventDefault(); cmd({t: "end"}); } });
+	function unitAt (x, y) { return [...S.units].reverse().find(u => !u.dead && x >= u.x && x < u.x + u.size && y >= u.y && y < u.y + u.size) || S.units.find(u => x >= u.x && x < u.x + u.size && y >= u.y && y < u.y + u.size); }
+
+	/* ====================== top bar ====================== */
+
+	$("#btnStart").onclick = () => dmCmd({op: "start"});
+	$("#btnSpawn").onclick = () => spawnDialog();
+	$("#btnPause").onclick = () => send({t: "pause", value: !S.paused});
+	$("#btnReset").onclick = () => { if (confirm("Restart this scenario? Imported characters are kept.")) send({t: "reset"}); };
+	$("#btnInvite").onclick = () => { const url = `${location.origin}/?room=${S.room}`; navigator.clipboard?.writeText(url); toast(`Player link copied: ${url}`); };
+	document.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => { if (confirm(b.title + "?")) send({t: "undo", n: Number(b.dataset.undo)}); });
+	$("#importFile").onchange = async e => {
+		const f = e.target.files[0]; e.target.value = "";
+		if (!f) return;
+		try { const char = JSON.parse(await f.text()); send({t: "import", char}); }
+		catch (err) { toast("Not a character JSON"); }
+	};
+})();

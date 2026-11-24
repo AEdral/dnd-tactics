@@ -1,0 +1,136 @@
+{
+ "id": "crypt",
+ "name": "The Drowned Crypt",
+ "theme": "crypt",
+ "level": 5,
+ "description": "Beneath a ruined chapel, a flooded hall of pillars leads to the altar of the Bone Priest. Skeletons guard the tombs, zombies wade through the black water and two ghouls hunt in the dark, while a wight guards its master. Four level 5 heroes.",
+ "map": {
+  "w": 36,
+  "h": 24,
+  "tiles": [
+   "####################################",
+   "###############.........############",
+   "###############.c.c.c.c.############",
+   "###############....D....############",
+   "#############.............##########",
+   "#############.............##########",
+   "#############..p..p..p..p.####.....#",
+   "#############.............####.....#",
+   "#############...~~~~~~~..r####..p..#",
+   "#.......#####.p.~~~~~~~.p.####.....#",
+   "#..s....#####...~~~~~~~............#",
+   "#...............~~~~~~~....r.....c.#",
+   "#........r...r..~~~~~~~..........c.#",
+   "#...............~~~~~~~............#",
+   "#....s..#####.p.~~~~~~~.p.####.....#",
+   "#.......#####...~~~~~~~...####..p..#",
+   "#############.............####.....#",
+   "#############..p..p..p..p.####.....#",
+   "#############.............##########",
+   "#############.............##########",
+   "###############....D....############",
+   "###############.c.c.c.c.############",
+   "###############.........############",
+   "####################################"
+  ]
+ },
+ "partySpawns": [
+  [
+   2,
+   11
+  ],
+  [
+   2,
+   12
+  ],
+  [
+   2,
+   13
+  ],
+  [
+   3,
+   11
+  ],
+  [
+   3,
+   12
+  ],
+  [
+   3,
+   13
+  ]
+ ],
+ "enemies": [
+  {
+   "monster": "Skeleton",
+   "source": "MM",
+   "x": 14,
+   "y": 7
+  },
+  {
+   "monster": "Skeleton",
+   "source": "MM",
+   "x": 14,
+   "y": 16
+  },
+  {
+   "monster": "Skeleton",
+   "source": "MM",
+   "x": 17,
+   "y": 2,
+   "name": "Skeleton Archer"
+  },
+  {
+   "monster": "Skeleton",
+   "source": "MM",
+   "x": 21,
+   "y": 21,
+   "name": "Skeleton Archer"
+  },
+  {
+   "monster": "Zombie",
+   "source": "MM",
+   "x": 19,
+   "y": 10
+  },
+  {
+   "monster": "Zombie",
+   "source": "MM",
+   "x": 20,
+   "y": 13
+  },
+  {
+   "monster": "Ghoul",
+   "source": "MM",
+   "x": 24,
+   "y": 5
+  },
+  {
+   "monster": "Ghoul",
+   "source": "MM",
+   "x": 24,
+   "y": 18
+  },
+  {
+   "monster": "Wight",
+   "source": "MM",
+   "x": 31,
+   "y": 9,
+   "name": "Crypt Warden"
+  },
+  {
+   "monster": "Cult Fanatic",
+   "source": "MM",
+   "x": 31,
+   "y": 12,
+   "name": "Bone Priest"
+  }
+ ],
+ "pregens": [
+  "pregens/brannoc-5.json",
+  "pregens/pip-5.json",
+  "pregens/ilsa-5.json",
+  "pregens/aelar-5.json"
+ ],
+ "light": "dark"
+}
