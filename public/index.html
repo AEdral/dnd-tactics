@@ -17,6 +17,10 @@
 				<label>Scenario <select id="scenario"></select></label>
 				<p id="scDesc" class="muted small"></p>
 				<button id="create" class="btn btn--primary">Create game</button>
+				<hr class="sep">
+				<label>…or play a dungeon <select id="dungeonSel"><option value="">(none yet: make one in Dungeons)</option></select></label>
+				<button id="createDg" class="btn btn--primary" disabled>Start dungeon</button>
+				<p class="small"><a href="/maps.html">Maps</a> · <a href="/characters.html">Characters</a> · <a href="/dungeons.html">Dungeons</a></p>
 			</section>
 			<section>
 				<h2>Player</h2>
@@ -44,9 +48,18 @@
 					<button class="btn btn--sm" data-undo="1" title="Back one turn">↶ 1</button>
 					<button class="btn btn--sm" data-undo="2" title="Back two turns">↶ 2</button>
 				</span>
+				<span id="dgTools" class="hidden">
+					<a id="dgBoard" class="btn btn--sm" href="#" title="Back to the dungeon board (the party's status is saved there)">⌂ Board</a>
+					<span id="dgInfo" class="muted small"></span>
+					<button id="btnShort" class="btn btn--sm" title="Short rest between fights">Short rest</button>
+					<button id="btnLong" class="btn btn--sm" title="Long rest between fights">Long rest</button>
+					<button id="btnEndRest" class="btn btn--sm hidden">End rest</button>
+					<button id="btnNext" class="btn btn--sm btn--primary">Next fight ▶</button>
+				</span>
 				<button id="btnSpawn" class="btn btn--sm">Add creature</button>
 				<button id="btnReset" class="btn btn--sm">Reset</button>
 			</span>
+			<button id="btnLibChar" class="btn btn--sm" title="A character from the Characters page">Add character</button>
 			<label class="btn btn--sm">Import character<input id="importFile" type="file" accept=".json,application/json" hidden></label>
 		</div>
 	</header>
@@ -66,6 +79,7 @@
 		<div class="panel panel--log"><h3>Combat log</h3><div id="log" class="log"></div></div>
 	</aside>
 </div>
+<script src="/maprender.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

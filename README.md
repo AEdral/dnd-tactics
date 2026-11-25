@@ -135,6 +135,40 @@ Misty Step, summons, Stinking Cloud and Spirit Guardians stay visible while they
 - Select any token to change HP, toggle conditions, switch it between automatic and manual, hide it, assign it to a player or remove it.
 - *Reset* restarts the scenario (imported characters are kept).
 
+## The DM's tools: Maps, Characters, Dungeons
+
+The pages at the top of the tools (`/maps.html`, `/characters.html`, `/dungeons.html`, also linked from the start page)
+save into the `library/` folder of the game (one JSON per map, character and dungeon; uploaded pictures in `library/tokens/`).
+
+**Maps** — draw a battle map square by square:
+- *Terrain* paints what the rules use: floor, dirt, wooden floor, wall, door, shallow water (difficult), deep water (blocks),
+  rubble, brush, stairs (difficult), tree (blocks, half cover), pillar/boulder (blocks movement and sight), crate/coffin/low wall
+  (half cover). Brush 1×1, 3×3, 5×5; Shift+drag fills a rectangle; Alt+click fills an area.
+- *Pictures* places any image of the `assets` folder on the map (furniture, statues, trees… from map packs): only decoration,
+  what blocks is the terrain under it. Move / edit: drag, Q/E rotate, +/- size, Del delete.
+- *Party start* marks where the heroes appear. Look (dungeon stone or outdoor grass), light (bright or darkness), size up to 80×80.
+- Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S save. A new map can start empty or from one of the two scenarios.
+
+**Characters** — the character builder and sheet of the *5etools Characters* extension, the same code, running on the game
+server (5etools data and look are downloaded from 5e.tools once and cached in `cache/`). Rules default to 2014 only.
+Each character can have a **top-down token** (*Token…*): it is the picture used on the battle map. In a game, *Add character*
+brings one of them in (DM or players).
+
+**Dungeons** — a board per dungeon:
+- at the top, the **party status**: every hero of the party with hit points, temporary HP and hit dice left, as they were
+  at the end of their last fight (saved by the game every second). Click a hero for slots, sorcery points and hit dice;
+  *Short rest* (pact slots, Second Wind, Favored by the Gods back; then spend hit dice from each hero's card), *Long rest*,
+  *Reset to fresh*;
+- the **fights** in order: preview of the map with its creatures, name, map, light, which heroes take part (click a hero
+  to leave them out of that fight); drag ⋮⋮ to change the order; **▷** plays that fight with the party as it is now;
+  in the game, *⌂ Board* goes back, *Next fight ▶* goes on with the next one;
+- the **NPC folder**: named creatures of this dungeon (a stat block of the bestiary, a name, your own token or the art
+  pack's, notes); they are placed in fights like any creature and keep their picture;
+- at the bottom, the **Character manager** (who is in the party, token upload, sheet / edit / create / delete in the
+  5etools builder), the **Maps manager** (thumbnails, edit / duplicate / delete, draw a new one) and the
+  **Fight manager** (every fight: map, light, creatures from the bestiary or the NPC folder placed on the map).
+Everything is saved as you go. The rules of the rests are those of the PHB (2014), chapter 8.
+
 ## Scenarios
 
 | | Level | |
@@ -158,9 +192,14 @@ lib/units.js         monsters from 5etools statblocks, heroes from 5etools Chara
 lib/data.js          5etools data loader with cache
 lib/cs5e/            rules libraries of the 5etools Characters extension
 lib/ws.js            minimal WebSocket implementation
-public/              browser client (canvas top-down map)
+lib/library.js       the DM's library: maps, dungeons, characters (./library)
+public/              browser client (canvas top-down map); maprender.js draws maps for the game and the editors
+public/maps.*        map editor          public/dungeons.*   dungeon board, managers, fight manager
+lib/dungeon.js       the party's status saved in a dungeon, rests on the board
+public/characters.html + public/cs5e/   character builder: files of the 5etools Characters extension
+                     (store-web.js, ui-app-web.js, main-web.js replace its Chrome-only parts)
 scenarios/           scenarios and pre-generated heroes
 ```
 
-The map renderer is isolated in `public/app.js` (`buildMapLayer` / `draw`), so an isometric view can be added later
+The map renderer is isolated in `public/maprender.js` and `public/app.js` (`draw`), so an isometric view can be added later
 without touching the rules engine.

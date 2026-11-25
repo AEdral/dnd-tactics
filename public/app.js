@@ -35,6 +35,19 @@
 	});
 	$("#joinName").value = store.get("name") || "";
 	if (params.get("room")) $("#joinCode").value = params.get("room");
+	fetch("/api/lib/dungeons").then(r => r.json()).then(list => {
+		if (!list.length) return;
+		$("#dungeonSel").replaceChildren(...list.map(d => h("option", {value: d.id}, `${d.name} (${(d.fights || []).length} fights)`)));
+		$("#createDg").disabled = false;
+	}).catch(() => {});
+	$("#createDg").onclick = async () => {
+		const r = await fetch("/api/rooms", {method: "POST", body: JSON.stringify({dungeon: $("#dungeonSel").value})});
+		if (!r.ok) { $("#lobbyErr").textContent = await r.text(); return; }
+		const j = await r.json();
+		store.set(`dm:${j.code}`, j.dmKey);
+		history.replaceState(null, "", `/?room=${j.code}&dm=${j.dmKey}`);
+		connect(j.code, "dm", j.dmKey, "DM");
+	};
 	$("#create").onclick = async () => {
 		const r = await fetch("/api/rooms", {method: "POST", body: JSON.stringify({scenario: $("#scenario").value})}).then(x => x.json());
 		store.set(`dm:${r.code}`, r.dmKey);
@@ -48,7 +61,6 @@
 		history.replaceState(null, "", `/?room=${c}`);
 		connect(c, "player", null, name);
 	};
-	if (params.get("room") && params.get("dm")) connect(params.get("room"), "dm", params.get("dm"), "DM");
 
 	/* ====================== connection ====================== */
 
@@ -81,12 +93,15 @@
 	const anim = new Map(); // uid -> {x, y} displayed position
 	const floaters = [];
 
+	let mapKey = null;
 	function onState (m) {
 		const first = !S;
 		const prevCur = S?.current;
 		S = m; me = m.you;
-		window.__dt = {S: m, view: () => view, walks: () => walks, anim: () => anim}; // handy for debugging and tests
-		if (first) { fitView(); buildMapLayer(); }
+		window.__dt = {S: m, view: () => view, walks: () => walks, anim: () => anim, send}; // handy for debugging and tests
+		// a new map (next fight of a dungeon, reset): fit and redraw it
+		const mk = `${S.map.w}x${S.map.h}|${S.map.tiles.join("")}|${JSON.stringify(S.map.props || [])}|${S.scenario?.theme}`;
+		if (first || mk !== mapKey) { mapKey = mk; if (!first) { anim.clear(); visCache = {key: null, set: null}; } fitView(); buildMapLayer(); }
 		if (prevCur !== S.current) mode = null;
 		if (mode && !S.options) mode = null;
 		// floating numbers from the new log lines
@@ -114,11 +129,24 @@
 
 	function renderUi () {
 		const dm = me.role === "dm";
-		$("#scName").textContent = S.scenario.name;
+		$("#scName").textContent = S.scenario.name; $("#dgInfo").textContent = "";
 		$("#roundInfo").textContent = S.phase === "combat" ? `· Round ${S.round}` : S.phase === "ended" ? (S.winner === "party" ? "· Victory" : "· Defeat") : "· Setup";
 		$("#roomInfo").textContent = `Game ${S.room} · ${dm ? "DM" : me.name}`;
 		$("#dmTools").classList.toggle("hidden", !dm);
 		$("#btnStart").classList.toggle("hidden", S.phase !== "setup");
+		// dungeon: fight n of m, rests between fights, next fight
+		const dg = S.dungeon;
+		$("#dgTools").classList.toggle("hidden", !dg || !dm);
+		if (dg) {
+			$("#scName").textContent = `${dg.name} · ${dg.fight}`;
+			$("#dgInfo").textContent = `Fight ${dg.index + 1}/${dg.count}`;
+			$("#dgBoard").href = `/dungeons.html?dungeon=${encodeURIComponent(dg.id)}`;
+			const calm = S.phase !== "combat";
+			$("#btnShort").disabled = !calm || S.rest?.kind === "short"; $("#btnLong").disabled = !calm;
+			$("#btnEndRest").classList.toggle("hidden", !S.rest);
+			$("#btnNext").disabled = dg.index + 1 >= dg.count;
+			$("#btnNext").textContent = dg.index + 1 >= dg.count ? "Last fight" : "Next fight ▶";
+		}
 		$("#btnPause").textContent = S.paused ? "Resume AI" : "Pause AI";
 		$("#btnPause").classList.toggle("btn--on", S.paused);
 		document.querySelectorAll("[data-undo]").forEach(b => { const n = Number(b.dataset.undo); b.disabled = !S.undo || S.undo.length <= n; const hst = S.undo?.[n]; b.title = hst ? `Back to the start of ${hst.name}'s turn (round ${hst.round})` : "Nothing to undo"; });
@@ -281,6 +309,9 @@
 		rc(box, h("div", {class: "card"},
 			h("h3", null, u.name),
 			h("div", {class: "muted small"}, [u.classes, u.cr != null ? `CR ${u.cr}` : null, `AC ${u.ac}`, `Speed ${u.speed} ft.`, u.hp != null ? `HP ${u.hp}/${u.maxHp}${u.temp ? ` (+${u.temp})` : ""}` : u.status, u.concentration ? `Concentrating: ${u.concentration}` : null].filter(Boolean).join(" · ")),
+			u.hitDice ? h("div", {class: "small hd"}, "Hit dice: ", u.hitDice.map(d => `d${d.faces} ${d.max - d.used}/${d.max}`).join(" · "),
+				S.rest?.kind === "short" && (dm || u.owner === me.id) && !u.dead ? u.hitDice.filter(d => d.used < d.max).map(d => h("button", {class: "btn btn--sm", style: "margin-left:6px", disabled: u.hp >= u.maxHp,
+					title: u.hp >= u.maxHp ? "Hit points are full" : `Roll d${d.faces} + CON and regain that many HP`, on: {click: () => send({t: "hitDie", uid: u.id, faces: d.faces})}}, `Spend d${d.faces}`)) : null) : null,
 			u.hp != null && u.hp <= 0 && u.kind === "pc" && !u.dead ? h("div", {class: "small"}, `Death saves: ${u.death.s} ✓ / ${u.death.f} ✗${u.stable ? " (stable)" : ""}`) : null,
 			stats, condBtns,
 			dm ? h("div", {class: "dmrow"}, "HP", hpIn, h("button", {class: "btn btn--sm", on: {click: () => dmCmd({op: "hp", uid: u.id, value: hpIn.value})}}, "Set"),
@@ -467,119 +498,16 @@
 	}
 	const toCell = (px, py) => [Math.floor((px - view.ox) / view.s), Math.floor((py - view.oy) / view.s)];
 
-	// deterministic noise for textures
-	const rand = (x, y, k = 0) => { const n = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return n - Math.floor(n); };
-	// art pack (e.g. Forgotten Adventures, downloaded by the user into ./assets): textures and props by kind
-	let art = null; let artImgs = {};
-	const loadImg = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
-	async function loadArt () {
-		try { art = await fetch("/api/assets/map").then(r => r.json()); } catch (e) { art = {}; }
-		artImgs = {};
-		for (const [k, list] of Object.entries(art || {})) artImgs[k] = (await Promise.all(list.map(loadImg))).filter(Boolean);
+	// the map is drawn once by maprender.js (shared with the map editor), then reused every frame
+	let artImgs = null;
+	async function buildMapLayer () {
+		if (!artImgs) artImgs = await DTMap.loadArt();
 		if (Object.values(artImgs).some(l => l.length) || S.units.some(u => u.token)) $("#credit").classList.remove("hidden");
-		buildMapLayer();
-	}
-	const pickArt = (k, x, y, n = 0) => { const l = artImgs[k]; return l && l.length ? l[Math.floor(rand(x, y, 40 + n) * l.length)] : null; };
-
-	function buildMapLayer () {
-		if (art === null) { art = {}; loadArt(); }
-		const T = 48; const W = S.map.w; const H = S.map.h;
-		mapLayer = document.createElement("canvas"); mapLayer.width = W * T; mapLayer.height = H * T;
-		const g = mapLayer.getContext("2d");
-		const crypt = S.scenario.theme === "crypt";
-		const tileAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? "#" : S.map.tiles[y][x];
-		const floor = (x, y, base) => {
-			g.fillStyle = base; g.fillRect(x * T, y * T, T, T);
-			for (let i = 0; i < 10; i++) { g.fillStyle = `rgba(${crypt ? "255,255,255" : "0,40,0"},${0.03 + rand(x, y, i) * 0.05})`; g.fillRect(x * T + rand(x, y, i + 9) * T, y * T + rand(x, y, i + 19) * T, 2 + rand(x, y, i) * 5, 2 + rand(y, x, i) * 5); }
-			if (crypt) { g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 1; g.strokeRect(x * T + .5, y * T + .5, T - 1, T - 1); if (rand(x, y, 3) > .7) { g.beginPath(); g.moveTo(x * T + rand(x, y, 4) * T, y * T); g.lineTo(x * T + rand(x, y, 5) * T, y * T + T * .6); g.stroke(); } }
-		};
-		const texture = (kind, x, y) => {
-			const im = pickArt(kind, x, y); if (!im) return false;
-			// sample a tile-sized window of the texture so neighbouring squares don't repeat
-			const sw = Math.min(im.width, im.height) / 2; const sx = (x * sw / 2) % Math.max(1, im.width - sw); const sy = (y * sw / 2) % Math.max(1, im.height - sw);
-			g.drawImage(im, sx, sy, sw, sw, x * T, y * T, T, T); return true;
-		};
-		const prop = (kind, x, y, scale = 1, n = 0) => {
-			const im = pickArt(kind, x, y, n); if (!im) return false;
-			const sz = T * scale; const rot = Math.floor(rand(x, y, 7 + n) * 4) * Math.PI / 2;
-			g.save(); g.translate(x * T + T / 2, y * T + T / 2); g.rotate(rot); g.drawImage(im, -sz / 2, -sz / 2, sz, sz); g.restore(); return true;
-		};
-		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-			const t = tileAt(x, y);
-			const base = t === "#" ? "wall" : t === "," ? "dirt" : t === "~" || t === "W" ? "water" : t === "=" ? "wood" : crypt ? "stone" : "grass";
-			if (base !== "water" && texture(base, x, y)) {  // water is always drawn by hand: one pool, not a patchwork of photos
-				if (t === "#") { const nearFloor = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tileAt(x + dx, y + dy) !== "#"); if (!nearFloor) { g.fillStyle = "rgba(0,0,0,.65)"; g.fillRect(x * T, y * T, T, T); } }
-				if (t === "W") { g.fillStyle = "rgba(0,20,60,.35)"; g.fillRect(x * T, y * T, T, T); }
-				if (["x"].includes(t) && prop("bush", x, y, 1.1)) continue;
-				if (t === "r" && prop("rubble", x, y, 1)) continue;
-				if (t === "s" && prop("stairs", x, y, 1)) continue;
-				if (t === "c" && (prop(crypt ? "coffin" : "crate", x, y, 1) || prop("crate", x, y, 1))) continue;
-				if (t === "D" && prop("door", x, y, 1)) continue;
-				if (!["x", "r", "s", "c", "D"].includes(t)) continue;
-			}
-			const ground = crypt ? `hsl(30,6%,${28 + rand(x, y) * 6}%)` : `hsl(${95 + rand(x, y) * 15},32%,${26 + rand(x, y, 1) * 6}%)`;
-			if (t === "#") {
-				const nearFloor = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tileAt(x + dx, y + dy) !== "#");
-				g.fillStyle = nearFloor ? `hsl(30,8%,${14 + rand(x, y) * 4}%)` : "#0b0908"; g.fillRect(x * T, y * T, T, T);
-				if (nearFloor) { g.fillStyle = "rgba(255,255,255,.05)"; for (let i = 0; i < 3; i++) g.fillRect(x * T + 3, y * T + 4 + i * 15, T - 6, 10); }
-				continue;
-			}
-			if (t === ",") { g.fillStyle = `hsl(32,28%,${33 + rand(x, y) * 6}%)`; g.fillRect(x * T, y * T, T, T); for (let i = 0; i < 6; i++) { g.fillStyle = "rgba(0,0,0,.12)"; g.beginPath(); g.arc(x * T + rand(x, y, i) * T, y * T + rand(x, y, i + 5) * T, 1.5 + rand(x, y, i + 2) * 2, 0, 7); g.fill(); } continue; }
-			if (t === "~" || t === "W") {
-				// still water: a smooth colour field (the light comes from the pool's centre) with a few scattered ripples
-				const isW = (xx, yy) => ["~", "W"].includes(tileAt(xx, yy));
-				const L = (crypt ? 12 : 23) - (t === "W" ? 4 : 0);
-				g.fillStyle = crypt ? `hsl(188,26%,${L}%)` : `hsl(200,42%,${L}%)`;
-				g.fillRect(x * T, y * T, T, T);
-				// soft darker blotches that cross the squares, so the pool reads as one surface
-				for (let i = 0; i < 3; i++) { const bx = x * T + rand(x, y, 30 + i) * T; const by = y * T + rand(x, y, 33 + i) * T; const br = T * (.5 + rand(x, y, 36 + i) * .7); const gb = g.createRadialGradient(bx, by, 0, bx, by, br); gb.addColorStop(0, `rgba(0,${crypt ? 10 : 15},${crypt ? 12 : 30},.22)`); gb.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gb; g.save(); g.beginPath(); g.rect(x * T, y * T, T, T); g.clip(); g.fillRect(x * T, y * T, T, T); g.restore(); }
-				g.strokeStyle = crypt ? "rgba(170,215,210,.10)" : "rgba(190,225,255,.14)"; g.lineWidth = 1.5;
-				if (rand(x, y, 11) > .45) { const rx = x * T + 8 + rand(x, y, 12) * (T - 16); const ry = y * T + 8 + rand(x, y, 13) * (T - 16); const rr = 4 + rand(x, y, 14) * 8; g.beginPath(); g.ellipse(rx, ry, rr, rr * .45, 0, 0, 7); g.stroke(); if (rr > 8) { g.beginPath(); g.ellipse(rx, ry, rr * .5, rr * .22, 0, 0, 7); g.stroke(); } }
-				continue;
-			}
-			if (t === "=") { g.fillStyle = "#6b4a2b"; g.fillRect(x * T, y * T, T, T); g.strokeStyle = "#3d2814"; g.lineWidth = 2; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(x * T + i * 12 + 1, y * T); g.lineTo(x * T + i * 12 + 1, y * T + T); g.stroke(); } continue; }
-			floor(x, y, ground);
-			if (t === "x") { for (let i = 0; i < 7; i++) { g.fillStyle = `hsl(${85 + rand(x, y, i) * 30},35%,${22 + rand(x, y, i + 1) * 12}%)`; g.beginPath(); g.arc(x * T + 6 + rand(x, y, i) * (T - 12), y * T + 6 + rand(x, y, i + 3) * (T - 12), 5 + rand(x, y, i + 6) * 5, 0, 7); g.fill(); } }
-			if (t === "r") { for (let i = 0; i < 6; i++) { g.fillStyle = `hsl(30,5%,${30 + rand(x, y, i) * 20}%)`; g.beginPath(); g.arc(x * T + 6 + rand(x, y, i) * (T - 12), y * T + 6 + rand(x, y, i + 3) * (T - 12), 3 + rand(x, y, i + 6) * 4, 0, 7); g.fill(); } }
-			if (t === "s") { for (let i = 0; i < 4; i++) { g.fillStyle = `rgba(0,0,0,${0.12 + i * 0.08})`; g.fillRect(x * T, y * T + i * 12, T, 12); } }
-			if (t === "c") { g.fillStyle = "#5a5048"; g.fillRect(x * T + 6, y * T + 8, T - 12, T - 16); g.strokeStyle = "#2a241f"; g.lineWidth = 2; g.strokeRect(x * T + 6, y * T + 8, T - 12, T - 16); g.fillStyle = "rgba(255,255,255,.08)"; g.fillRect(x * T + 10, y * T + 12, T - 20, 6); }
-			if (t === "D") { g.fillStyle = "#5b3b1e"; g.fillRect(x * T + 4, y * T + T / 2 - 6, T - 8, 12); g.fillStyle = "#c9a14b"; g.fillRect(x * T + T / 2 - 2, y * T + T / 2 - 2, 4, 4); }
-		}
-		// pool edges: a stone lip and a shadow along the banks
-		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-			const t = tileAt(x, y); if (t !== "~" && t !== "W") continue;
-			for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-				if (["~", "W"].includes(tileAt(x + dx, y + dy))) continue;
-				const sx = dx === 1 ? x * T + T : x * T; const sy = dy === 1 ? y * T + T : y * T;
-				const gr = dx ? g.createLinearGradient(sx, 0, sx - dx * 22, 0) : g.createLinearGradient(0, sy, 0, sy - dy * 22);
-				gr.addColorStop(0, "rgba(0,0,0,.55)"); gr.addColorStop(1, "rgba(0,0,0,0)");
-				g.fillStyle = gr; if (dx) g.fillRect(dx === 1 ? sx - 22 : sx, y * T, 22, T); else g.fillRect(x * T, dy === 1 ? sy - 22 : sy, T, 22);
-				g.fillStyle = crypt ? "#6f665c" : "#7c7a6e"; if (dx) g.fillRect(sx - 2, y * T, 4, T); else g.fillRect(x * T, sy - 2, T, 4);
-				g.fillStyle = "rgba(255,255,255,.12)"; if (dx) g.fillRect(sx - (dx === 1 ? -1 : 2), y * T, 1, T); else g.fillRect(x * T, sy - (dy === 1 ? -1 : 2), T, 1);
-			}
-		}
-		// trees, pillars, boulders drawn last so they overlap neighbouring squares
-		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-			const t = tileAt(x, y); const cx = x * T + T / 2; const cy = y * T + T / 2;
-			if (t === "T" && prop("tree", x, y, 2.1)) continue;
-			if (t === "p" && prop(crypt ? "pillar" : "rock", x, y, 1.05)) continue;
-			if (t === "T") {
-				g.fillStyle = "rgba(0,0,0,.35)"; g.beginPath(); g.arc(cx + 5, cy + 6, T * .62, 0, 7); g.fill();
-				const hue = 100 + rand(x, y) * 30;
-				for (let i = 0; i < 5; i++) { g.fillStyle = `hsl(${hue},38%,${16 + i * 4}%)`; g.beginPath(); g.arc(cx + (rand(x, y, i) - .5) * 10 - i, cy + (rand(x, y, i + 4) - .5) * 10 - i, T * (.6 - i * .08), 0, 7); g.fill(); }
-			}
-			if (t === "p") {
-				g.fillStyle = "rgba(0,0,0,.4)"; g.beginPath(); g.arc(cx + 4, cy + 5, T * .42, 0, 7); g.fill();
-				const grd = g.createRadialGradient(cx - 6, cy - 6, 2, cx, cy, T * .45); grd.addColorStop(0, crypt ? "#a59a8c" : "#9a9a92"); grd.addColorStop(1, crypt ? "#4a423a" : "#4b4d48");
-				g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, T * .42, 0, 7); g.fill();
-			}
-		}
-		// grid
-		g.strokeStyle = "rgba(0,0,0,.22)"; g.lineWidth = 1;
-		for (let x = 0; x <= W; x++) { g.beginPath(); g.moveTo(x * T + .5, 0); g.lineTo(x * T + .5, H * T); g.stroke(); }
-		for (let y = 0; y <= H; y++) { g.beginPath(); g.moveTo(0, y * T + .5); g.lineTo(W * T, y * T + .5); g.stroke(); }
+		const propImgs = await DTMap.loadProps(S.map);
+		mapLayer = DTMap.build(S.map, {theme: S.scenario.theme, artImgs, propImgs});
 		draw();
 	}
+	const rand = DTMap.rand;
 
 	const portraits = new Map();
 	// pictures are shrunk once to at most 512 px (FA art can be 4000 px and several MB) and kept as canvases the GPU reuses;
@@ -968,15 +896,35 @@
 	/* ====================== top bar ====================== */
 
 	$("#btnStart").onclick = () => dmCmd({op: "start"});
+	$("#btnShort").onclick = () => { if (confirm("Short rest (1 hour)? Pact slots, Second Wind and similar come back; then each hero can spend hit dice from their card.")) send({t: "rest", kind: "short"}); };
+	$("#btnLong").onclick = () => { if (confirm("Long rest (8 hours)? Hit points, spell slots and abilities come back, and half of the hit dice.")) send({t: "rest", kind: "long"}); };
+	$("#btnEndRest").onclick = () => send({t: "rest", kind: "end"});
+	$("#btnNext").onclick = () => {
+		const foes = S.units.filter(u => u.side === "enemy" && !u.dead && (u.hp == null || u.hp > 0)).length;
+		if (confirm(foes && S.phase !== "ended" ? `${foes} enemies are still standing. Go to the next fight anyway? The heroes keep their hit points and spent resources.` : "Go to the next fight? The heroes keep their hit points and spent resources.")) send({t: "nextFight"});
+	};
 	$("#btnSpawn").onclick = () => spawnDialog();
 	$("#btnPause").onclick = () => send({t: "pause", value: !S.paused});
 	$("#btnReset").onclick = () => { if (confirm("Restart this scenario? Imported characters are kept.")) send({t: "reset"}); };
 	$("#btnInvite").onclick = () => { const url = `${location.origin}/?room=${S.room}`; navigator.clipboard?.writeText(url); toast(`Player link copied: ${url}`); };
 	document.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => { if (confirm(b.title + "?")) send({t: "undo", n: Number(b.dataset.undo)}); });
+	// characters of the library (Characters page): DM and players can bring one into the game
+	$("#btnLibChar").onclick = async () => {
+		const list = await fetch("/api/lib/characters").then(r => r.json()).catch(() => []);
+		const box = $("#info");
+		spawning = true;
+		rc(box, h("h3", null, "Add a character"),
+			list.length ? h("div", {class: "spawnlist"}, list.map(c => h("button", {class: "abtn", on: {click: () => { send({t: "import", char: {...c, libraryId: c.id}}); toast(`${c.name} joins`); spawning = false; renderInfo(); }}},
+				c.token ? h("img", {src: c.token, style: "width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-right:6px"}) : null, c.name || "Unnamed",
+				h("small", null, (c.classes || []).map(x => `${x.name} ${x.level}`).join(" / "))))) : h("p", {class: "muted small"}, "No characters yet: make them in the Characters page."),
+			h("button", {class: "btn btn--sm", on: {click: () => { spawning = false; renderInfo(); }}}, "Close"));
+	};
 	$("#importFile").onchange = async e => {
 		const f = e.target.files[0]; e.target.value = "";
 		if (!f) return;
 		try { const char = JSON.parse(await f.text()); send({t: "import", char}); }
 		catch (err) { toast("Not a character JSON"); }
 	};
+	// reopening the DM link (or coming from the Dungeons page) goes straight into the game
+	if (params.get("room") && params.get("dm")) connect(params.get("room"), "dm", params.get("dm"), "DM");
 })();

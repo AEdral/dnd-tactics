@@ -10,6 +10,7 @@ const AI = require("./lib/ai");
 const SC = require("./lib/scenario");
 const {load} = require("./lib/data");
 const ASSETS = require("./lib/assets");
+const LIB = require("./lib/library");
 
 const PORT = Number(process.env.PORT || 3000);
 const PUB = path.join(__dirname, "public");
@@ -33,7 +34,7 @@ function record (room) {
 }
 
 function save (room) {
-	try { fs.mkdirSync(SAVES, {recursive: true}); fs.writeFileSync(path.join(SAVES, `${room.code}.json`), JSON.stringify({...room, clients: undefined, timer: undefined})); } catch (e) { /* best effort */ }
+	try { fs.mkdirSync(SAVES, {recursive: true}); fs.writeFileSync(path.join(SAVES, `${room.code}.json`), JSON.stringify({...room, clients: undefined, timer: undefined, dgTimer: undefined})); } catch (e) { /* best effort */ }
 }
 function restore (c) {
 	const f = path.join(SAVES, `${c}.json`);
@@ -44,9 +45,17 @@ function restore (c) {
 	return r;
 }
 
-async function createRoom (scenarioId) {
-	const st = await SC.build(scenarioId);
-	const room = {code: code(), dmKey: key(), scenarioId, st, history: [], clients: new Set(), players: {}, paused: false, timer: null};
+async function createRoom (scenarioId, dungeonId = null, fight = 0) {
+	let st; let dungeon = null;
+	if (dungeonId) {
+		const d = LIB.get("dungeons", dungeonId);
+		if (!d || !d.fights?.length) throw new Error("This dungeon has no fights");
+		const party = (d.party || []).map(id => LIB.get("characters", id)).filter(Boolean);
+		fight = Math.max(0, Math.min(d.fights.length - 1, Number(fight) || 0));
+		st = await SC.buildFight(d, fight, {party});
+		dungeon = {id: d.id, index: fight, start: JSON.stringify(st.units.filter(u => u.side === "party"))};
+	} else st = await SC.build(scenarioId);
+	const room = {code: code(), dmKey: key(), scenarioId: dungeonId ? null : scenarioId, dungeon, st, history: [], clients: new Set(), players: {}, paused: false, timer: null};
 	rooms.set(room.code, room);
 	save(room);
 	return room;
@@ -68,6 +77,7 @@ function view (room, who) {
 		out.facing = u.facing || 0; out.tokenCustom = !!u.tokenDefault;
 		out.tokenScale = u.tokenScale || 1; out.sizeCat = u.sizeCat || null;
 		if (dm && u.statblock) out.statblock = u.statblock;
+		if (full && u.hitDice) out.hitDice = u.hitDice;
 		if (full) Object.assign(out, {hp: u.hp, maxHp: u.maxHp, temp: u.temp, saves: u.saves, mods: u.mods, slots: u.slots, policy: u.policy, favored: u.favored || null, sorcery: u.sorcery || null, ac: E.acOf(u), attacks: u.attacks.map(a => ({id: a.id, name: a.name, toHit: a.toHit, damage: a.damage})), spells: (u.spells || []).map(s => ({key: s.key, name: s.name, level: s.level})), specials: (u.specials || []).map(s => ({id: s.id, name: s.name, ready: s.ready}))});
 		else out.status = u.hp <= 0 ? "down" : u.hp <= u.maxHp / 2 ? "bloodied" : "healthy";
 		void mine;
@@ -77,6 +87,7 @@ function view (room, who) {
 	const canControl = cur && (dm || cur.owner === who.id);
 	return {
 		t: "state", you: who, room: room.code, scenario: {id: room.scenarioId, name: st.name, description: st.description, theme: st.theme},
+		dungeon: st.dungeon || null, rest: st.rest || null,
 		map: st.map, light: st.light || "bright", zones: (st.zones || []).map(z => ({kind: z.kind, owner: z.owner, area: z.area || null, point: z.point || null, name: z.name})), units, order: st.order, round: st.round, turn: st.turn, phase: st.phase, winner: st.winner || null,
 		budget: st.budget && cur ? {...st.budget, reactionUsed: cur.reactionUsed} : null, current: cur?.id || null,
 		log: st.log.slice(-120), players: room.players, paused: room.paused,
@@ -88,6 +99,12 @@ function view (room, who) {
 function broadcast (room) {
 	for (const c of room.clients) c.ws.send(view(room, c.who));
 	save(room);
+	if (room.dungeon) saveDungeonSoon(room);
+}
+/** the party's hit points and spent resources go back into the dungeon (shown on the dungeon board), at most once a second */
+function saveDungeonSoon (room) {
+	if (room.dgTimer) return;
+	room.dgTimer = setTimeout(() => { room.dgTimer = null; try { require("./lib/dungeon").save(room.dungeon.id, room.st.units); } catch (e) { /* best effort */ } }, 1000);
 }
 
 /* automatic creatures act one step at a time, so everybody sees what happens */
@@ -166,8 +183,41 @@ async function onMessage (ws, client, raw) {
 			case "face": { const u = E.unit(st, msg.uid); if (!u || !(dm || u.owner === who.id)) throw new Error("Not your creature"); u.facing = ((Math.round(Number(msg.deg) || 0) % 360) + 360) % 360; break; }
 			case "pause": if (!dm) throw new Error("DM only"); room.paused = !!msg.value; break;
 			case "spawn": { if (!dm) throw new Error("DM only"); await SC.spawn(st, msg.name, msg.source, {side: msg.side || "enemy", x: msg.x, y: msg.y}); break; }
+			/* ---- dungeons: next fight, rests ---- */
+			case "nextFight": {
+				if (!dm) throw new Error("DM only");
+				if (!room.dungeon) throw new Error("Not a dungeon");
+				const d = LIB.get("dungeons", room.dungeon.id);
+				const i = room.dungeon.index + 1;
+				if (!d || i >= d.fights.length) throw new Error("That was the last fight");
+				room.st = await SC.buildFight(d, i, {from: st});
+				room.dungeon.index = i; room.dungeon.start = JSON.stringify(room.st.units.filter(u => u.side === "party"));
+				room.history = []; room.paused = false;
+				break;
+			}
+			case "rest": {
+				if (!dm) throw new Error("DM only");
+				if (st.phase === "combat") throw new Error("No rest during a fight");
+				if (msg.kind === "long") SC.longRest(st); else if (msg.kind === "short") SC.shortRest(st); else { st.rest = null; E.log(st, "The rest is over."); }
+				break;
+			}
+			case "hitDie": {
+				const u = E.unit(st, msg.uid);
+				if (!u || u.side !== "party" || !(dm || u.owner === who.id)) throw new Error("Not your character");
+				SC.spendHitDie(st, u, msg.faces);
+				break;
+			}
 			case "reset": {
 				if (!dm) throw new Error("DM only");
+				if (room.dungeon) {
+					// the same fight again, with the party as it was when the fight began
+					const d = LIB.get("dungeons", room.dungeon.id);
+					const fresh = await SC.buildFight(d, room.dungeon.index, {party: []});
+					const old = {units: JSON.parse(room.dungeon.start)};
+					SC.carryParty(old, fresh);
+					room.st = fresh; room.history = []; room.paused = false;
+					break;
+				}
 				const keepPcs = st.units.filter(u => u.side === "party" && !u.pregen);
 				room.st = await SC.build(msg.scenario || room.scenarioId, {pregens: msg.pregens !== false});
 				room.scenarioId = msg.scenario || room.scenarioId;
@@ -230,11 +280,80 @@ const server = http.createServer(async (req, res) => {
 			res.writeHead(200, {"content-type": MIME[path.extname(f).toLowerCase()] || "application/octet-stream", "cache-control": "max-age=86400"});
 			fs.createReadStream(f).pipe(res); return;
 		}
+		/* ---- the DM's library: maps, dungeons, characters ---- */
+		const lm = url.pathname.match(/^\/api\/lib\/(maps|dungeons|characters)(?:\/([A-Za-z0-9_-]+))?$/);
+		if (lm) {
+			const [, kind, id] = lm;
+			const json = (code, o) => { res.writeHead(code, {"content-type": MIME[".json"]}); res.end(JSON.stringify(o)); };
+			if (req.method === "GET") { if (!id) return json(200, LIB.list(kind)); const o = LIB.get(kind, id); return o ? json(200, o) : json(404, {error: "Not found"}); }
+			if (req.method === "PUT" && id) {
+				const chunks = []; let n = 0;
+				for await (const ch of req) { n += ch.length; if (n > 20 * 1024 * 1024) return json(413, {error: "Too large"}); chunks.push(ch); }
+				const obj = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+				// the party's status of a dungeon is changed only by games and by the rests of the board, never by an editor's save
+				if (kind === "dungeons") { const old = LIB.get(kind, id); obj.status = old?.status || {}; obj.resting = old?.resting || null; }
+				return json(200, LIB.put(kind, id, obj));
+			}
+			if (req.method === "DELETE" && id) { LIB.remove(kind, id); return json(200, {ok: true}); }
+			return json(405, {error: "Method not allowed"});
+		}
+		/* ---- dungeon board: rests and the party's status ---- */
+		const dm2 = url.pathname.match(/^\/api\/dungeon\/([A-Za-z0-9_-]+)\/(rest|hitdie|status)$/);
+		if (dm2 && req.method === "POST") {
+			const DGN = require("./lib/dungeon");
+			const chunks = []; for await (const ch of req) chunks.push(ch);
+			const b = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+			const d = LIB.get("dungeons", dm2[1]);
+			const json = (code, o) => { res.writeHead(code, {"content-type": MIME[".json"]}); res.end(JSON.stringify(o)); };
+			if (!d) return json(404, {error: "No such dungeon"});
+			d.status = d.status || {};
+			let out = {};
+			if (dm2[2] === "rest") { if (b.kind === "long") DGN.longRest(d); else if (b.kind === "short") DGN.shortRest(d); else d.resting = null; }
+			else if (dm2[2] === "hitdie") out = DGN.spendHitDie(d, b.charId, b.faces);
+			else if (dm2[2] === "status") { if (b.charId) delete d.status[b.charId]; else d.status = {}; d.resting = null; }
+			LIB.put("dungeons", d.id, {...d, updatedAt: Date.now()});
+			return json(200, {...out, status: d.status, resting: d.resting || null});
+		}
+		if (url.pathname === "/api/libimage" && req.method === "POST") {
+			const chunks = []; let n = 0;
+			for await (const ch of req) { n += ch.length; if (n > 8 * 1024 * 1024) { res.writeHead(413); res.end("Image too large (max 8 MB)"); return; } chunks.push(ch); }
+			const u = LIB.saveImage(Buffer.concat(chunks), url.searchParams.get("name") || "img");
+			res.writeHead(200, {"content-type": MIME[".json"]}); res.end(JSON.stringify({url: u})); return;
+		}
+		if (url.pathname.startsWith("/libtokens/")) {
+			const f = LIB.imageFile(url.pathname.slice(11));
+			if (!f) { res.writeHead(404); res.end(); return; }
+			res.writeHead(200, {"content-type": MIME[path.extname(f).toLowerCase()] || "application/octet-stream", "cache-control": "max-age=86400"});
+			fs.createReadStream(f).pipe(res); return;
+		}
+		/* ---- 5etools data and site files for the character builder (same code as the 5etools Characters extension) ---- */
+		if (url.pathname.startsWith("/data/")) {
+			const p = decodeURIComponent(url.pathname.slice(6));
+			if (p.includes("..") || !p.endsWith(".json")) { res.writeHead(404); res.end(); return; }
+			const txt = await require("./lib/data").fetchRaw(p);
+			res.writeHead(200, {"content-type": MIME[".json"], "cache-control": "max-age=3600"}); res.end(txt); return;
+		}
+		if (/^\/(css|fonts)\//.test(url.pathname)) {
+			const p = decodeURIComponent(url.pathname.slice(1));
+			if (p.includes("..")) { res.writeHead(404); res.end(); return; }
+			const buf = await require("./lib/data").siteFile(p);
+			if (!buf) { res.writeHead(404); res.end(); return; }
+			const ext = path.extname(p).toLowerCase();
+			res.writeHead(200, {"content-type": {".css": "text/css", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp"}[ext] || "application/octet-stream", "cache-control": "max-age=86400"});
+			res.end(buf); return;
+		}
+		if (url.pathname === "/api/tokenfor") {
+			const n = url.searchParams.get("name") || ""; const ty = (url.searchParams.get("type") || "").toLowerCase() || null;
+			const size = {T: 1, S: 1, M: 1, L: 2, H: 3, G: 4}[url.searchParams.get("size")] || 1;
+			const t = ASSETS.tokenFor(ASSETS.monsterNames(n, n, ty), {creatureSize: size, type: ty});
+			res.writeHead(200, {"content-type": MIME[".json"]}); res.end(JSON.stringify(t || null)); return;
+		}
+		if (url.pathname === "/api/scenario") { const id = url.searchParams.get("id"); const ok = SC.list().some(x => x.id === id); res.writeHead(ok ? 200 : 404, {"content-type": MIME[".json"]}); res.end(ok ? JSON.stringify(SC.get(id)) : "{}"); return; }
 		if (url.pathname === "/api/scenarios") { res.writeHead(200, {"content-type": MIME[".json"]}); res.end(JSON.stringify(SC.list())); return; }
 		if (url.pathname === "/api/rooms" && req.method === "POST") {
 			let body = ""; for await (const ch of req) body += ch;
-			const {scenario} = JSON.parse(body || "{}");
-			const room = await createRoom(scenario || "ambush");
+			const {scenario, dungeon, fight} = JSON.parse(body || "{}");
+			const room = await createRoom(scenario || "ambush", dungeon || null, fight || 0);
 			res.writeHead(200, {"content-type": MIME[".json"]}); res.end(JSON.stringify({code: room.code, dmKey: room.dmKey})); return;
 		}
 		let p = path.normalize(path.join(PUB, url.pathname === "/" ? "index.html" : url.pathname));
