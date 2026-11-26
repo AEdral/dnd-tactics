@@ -11,12 +11,21 @@
 <div id="lobby" class="home">
 	<div class="landing"><div class="landing__in">
 		<div class="landing__head">
+<<<<<<< HEAD
 			<div class="brand"><div class="brand__logo">DT</div><div class="brand__name">D&amp;D Tactics</div></div>
+=======
+			<div class="brand"><div class="brand__logo">⚔</div><div class="brand__name">D&amp;D Tactics</div></div>
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 			<p>Turn-based 5e battles on a grid, with the rules and the data of 5etools.</p>
 		</div>
 		<div class="choices">
 			<section class="choice">
+<<<<<<< HEAD
 								<h2>Dungeon Master</h2>
+=======
+				<div class="choice__ico">🛡</div>
+				<h2>Dungeon Master</h2>
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 				<p id="dmText">Your campaigns, maps, characters and fights. Players join with the link of a campaign.</p>
 				<div class="seg" id="dmTabs"><button type="button" data-tab="login" class="on">Log in</button><button type="button" data-tab="register">Create a DM account</button></div>
 				<form id="dmForm" class="choice__form">
@@ -30,7 +39,12 @@
 				</form>
 			</section>
 			<section class="choice choice--player">
+<<<<<<< HEAD
 								<h2>Join a campaign</h2>
+=======
+				<div class="choice__ico">🎲</div>
+				<h2>Join a campaign</h2>
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 				<p>Open or paste the link your DM gave you, then pick your hero or bring a new one.</p>
 				<form id="joinForm" class="choice__form">
 					<label class="field"><span>Campaign link</span><input id="campLink" placeholder="http://…/join/…" autocomplete="off"></label>
@@ -54,6 +68,7 @@
 		<button id="btnLog" class="btn btn--sm top__ico" title="Show / hide the combat log">☰ Log</button>
 		<div class="top__title"><b id="scName"></b> <span id="roundInfo" class="muted"></span></div>
 		<div class="top__mid" id="turnBanner"></div>
+<<<<<<< HEAD
 		<span id="dmQuick" class="top__quick hidden">
 			<button id="btnStart" class="btn btn--sm btn--primary">Start combat</button>
 			<button id="btnPause" class="btn btn--sm">Pause AI</button>
@@ -68,6 +83,9 @@
 		</span>
 		<button id="btnDetails" class="btn btn--sm top__ico top__det" title="Details of the selected creature">ⓘ</button>
 		<button id="btnMenu" class="btn btn--sm top__menu" aria-label="Menu" title="More">⋯</button>
+=======
+		<button id="btnMenu" class="btn btn--sm top__menu" aria-label="Menu">☰</button>
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 		<div class="top__right">
 			<a id="btnLeave" class="btn btn--sm hidden" href="/" title="Back to the campaign page">⌂ Campaign</a>
 			<span id="roomInfo" class="muted small"></span>
@@ -101,16 +119,29 @@
 		<div id="hint" class="hint"></div>
 		<a id="credit" class="credit hidden" href="https://www.forgotten-adventures.net" target="_blank" rel="noopener">Tokens and map assets: Forgotten Adventures</a>
 	</main>
+<<<<<<< HEAD
 	<aside class="right" id="detailsPanel">
 		<button class="btn btn--sm drawer__close" id="btnDetClose" title="Close">✕</button>
 		<div id="info" class="panel"></div>
+=======
+	<aside class="right" id="sheet" data-sheet="actions">
+		<nav class="sheet__tabs" id="sheetTabs">
+			<button data-p="actions" class="on">Actions</button><button data-p="info">Details</button><button data-p="log">Log</button><button data-p="" class="sheet__hide" title="Hide the panel">▾</button>
+		</nav>
+		<div id="actions" class="panel"></div>
+		<div id="info" class="panel"></div>
+		<div class="panel panel--log" id="logPanel"><h3>Combat log</h3><div id="log" class="log"></div></div>
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 	</aside>
 	<footer class="abar" id="actions"></footer>
 	<div class="scrim hidden" id="scrim"></div>
 </div>
 <script src="/maprender.js"></script>
 <script src="/touch.js"></script>
+<<<<<<< HEAD
 <script src="/online.js"></script>
+=======
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 <script src="/app.js"></script>
 </body>
 </html>

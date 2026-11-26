@@ -116,7 +116,11 @@
 				h("header", {class: "board__head"},
 					h("input", {class: "board__title", value: dg.name || "", title: "Dungeon name", on: {input: e => { dg.name = e.target.value; saveSoon(); }}}),
 					h("span", {id: "saved", class: "small muted"}),
+<<<<<<< HEAD
 					h("button", {class: "btn btn--sm", title: "The link players open to join this campaign with their hero", on: {click: copyLink}}, "Player link"),
+=======
+					h("button", {class: "btn btn--sm", title: "The link players open to join this campaign with their hero", on: {click: copyLink}}, "🔗 Player link"),
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 					h("button", {class: "btn btn--sm", title: "A new player link: the old one stops working and the players in the game are sent out", on: {click: newLink}}, "↻ New link"),
 					h("div", {id: "status", class: "status"}),
 					h("button", {class: "btn board__exit", title: "Back to the dungeons", on: {click: async () => { await loadAll(); renderList(); }}}, h("span", {class: "board__exit-ico"}, "⎋"), "Exit")),
@@ -279,10 +283,15 @@
 					h("button", {class: `fcard__done ${done ? "on" : ""}`, title: done ? "Won: click to mark it as not played" : "Mark as won (it is also marked by itself when the party wins it)", on: {click: () => {
 						dg.done = done ? dg.done.filter(x => x !== f.id) : [...dg.done, f.id]; saveSoon(); renderFights();
 					}}}, done ? "✓ won" : "✓")),
+<<<<<<< HEAD
 				h("div", {class: "fcard__pic"}, cv,
 					h("button", {class: "fcard__play fcard__play--online", title: `Play “${f.name || "this fight"}” online (players connect from anywhere)`, on: {click: () => playOnline(i)}}, "Online"),
 					h("button", {class: "fcard__play", title: `Play “${f.name || "this fight"}” on this server (players on your network)`, on: {click: () => play(i)}}, "▷")),
 				h("div", {class: "small muted"}, `${mapOf(f)?.name || "missing map"} · ${(f.light || "map") === "map" ? (mapOf(f)?.light === "dark" ? "darkness" : "bright") : f.light === "dark" ? "darkness" : "bright"}`),
+=======
+				h("div", {class: "fcard__pic"}, cv, h("button", {class: "fcard__play", title: `Play “${f.name || "this fight"}”`, on: {click: () => play(i)}}, "▷")),
+				h("div", {class: "small muted"}, `🗺 ${mapOf(f)?.name || "missing map"} · ${(f.light || "map") === "map" ? (mapOf(f)?.light === "dark" ? "darkness" : "bright") : f.light === "dark" ? "darkness" : "bright"}`),
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 				h("div", {class: "small fcard__foes"}, Object.keys(counts).length ? Object.entries(counts).map(([n, k]) => `${k > 1 ? `${k}× ` : ""}${n}`).join(", ") : h("span", {class: "muted"}, "no creatures yet")),
 				h("div", {class: "fcard__pgs"}, party.length ? party.map(c => {
 					const on = !f.party?.length || f.party.includes(c.id);

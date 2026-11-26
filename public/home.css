@@ -8,7 +8,11 @@
 .home a.bigbtn--blue { color: #fff; }
 .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 60px; }
 .brand { display: flex; align-items: center; gap: 12px; }
+<<<<<<< HEAD
 .brand__logo { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 18px; font-family: Georgia, serif; font-weight: bold; color: #1b1408; letter-spacing: .02em;
+=======
+.brand__logo { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 24px;
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 	background: linear-gradient(135deg, #d7a548, #8a5a1c); box-shadow: 0 6px 20px rgba(215,165,72,.25); }
 .brand__name { font-family: Georgia, serif; font-size: 24px; color: var(--text); }
 .brand__tag { color: var(--muted); font-size: 13px; }

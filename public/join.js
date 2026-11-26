@@ -37,7 +37,11 @@
 			const s = camp.party.find(p => p.id === c.id)?.status;
 			return h("button", {class: `pickcard ${pick === c.id ? "pickcard--on" : ""}`, on: {click: () => { pick = c.id; render(); }}}, av(c),
 				h("span", {class: "chartile__txt"}, h("b", null, c.name || "Unnamed"), h("span", {class: "tile__sub"}, c.classes || "no class yet"),
+<<<<<<< HEAD
 					s ? h("span", {class: "tile__sub"}, s.dead ? "fallen" : `${s.hp}/${s.maxHp} HP`) : null));
+=======
+					s ? h("span", {class: "tile__sub"}, s.dead ? "✝ fallen" : `${s.hp}/${s.maxHp} HP`) : null));
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 		};
 		const chosen = all.find(c => c.id === pick);
 		fill($("#main"),

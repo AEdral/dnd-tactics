@@ -70,10 +70,13 @@
 .fcard__prev { width: 100%; height: auto; aspect-ratio: 26 / 15; border-radius: 6px; border: 1px solid var(--line); background: #0d0b09; display: block; }
 .fcard__play { position: absolute; right: 8px; bottom: 8px; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--gold); background: rgba(20,16,12,.85); color: var(--gold); font-size: 20px; cursor: pointer; }
 .fcard__play:hover { background: var(--gold); color: #1b1712; }
+<<<<<<< HEAD
 .fcard__play--online { right: 58px; width: auto; padding: 0 14px; border-radius: 22px; border-color: #4f8fd6; color: #9cc4f2; font: 600 13px "Segoe UI", system-ui, sans-serif; letter-spacing: .03em; }
 .fcard__play--online:hover { background: #4f8fd6; color: #fff; }
 .onbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px; background: rgba(79,143,214,.12); border-bottom: 1px solid rgba(79,143,214,.4); }
 .onbar__dot { width: 9px; height: 9px; border-radius: 50%; background: #5ad35a; box-shadow: 0 0 8px #5ad35a; }
+=======
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 .fcard__foes { min-height: 2.6em; }
 .fcard__pgs { display: flex; flex-wrap: wrap; gap: 4px; }
 .pgchip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 50%; background: #0003; padding: 1px; cursor: pointer; opacity: .35; filter: grayscale(1); }

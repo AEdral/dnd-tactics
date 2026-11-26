@@ -89,8 +89,13 @@
 	function connect (room, role, dmKey, name) {
 		conn = {room, dmKey};
 		const pid = store.get(`pid:${room}`);
+<<<<<<< HEAD
 		ws = new WebSocket(ONLINE ? `${ONLINE.server.replace(/^http/, "ws")}/s/${ONLINE.id}/ws` : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`);
 		const invite = ONLINE ? ONLINE.invite : params.get("campaign") ? (store.get(`campaign:${params.get("campaign")}`) || {}).key : undefined;
+=======
+		ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`);
+		const invite = params.get("campaign") ? (store.get(`campaign:${params.get("campaign")}`) || {}).key : undefined;
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 		ws.onopen = () => { retry = 0; ws.send(JSON.stringify({t: "hello", room, role, dmKey, name, playerId: pid, invite})); };
 		ws.onmessage = ev => {
 			if (ev.data === "pong") return;
@@ -104,6 +109,7 @@
 				try { const k = `dndt:campaign:${m.campaign}`; const c = JSON.parse(localStorage.getItem(k) || "{}"); delete c.key; localStorage.setItem(k, JSON.stringify(c)); } catch (e) { /* private mode */ }
 				$("#game").classList.add("hidden"); $("#lobby").classList.remove("hidden");
 				document.querySelector("#lobby .landing__in").replaceChildren(h("div", {class: "camp", style: "max-width:520px;margin:0 auto;text-align:center;align-items:center"},
+<<<<<<< HEAD
 					h("h1", null, "You are out of this campaign"),
 					h("p", {class: "muted"}, "The DM made a new invite link, so the old one doesn't work any more. If you should be playing, ask the DM for the new link."),
 					PLAY ? null : h("a", {class: "bigbtn", href: "/"}, "← Home")));
@@ -116,6 +122,11 @@
 					h("h1", null, "The online session is over"),
 					h("p", {class: "muted"}, m.why === "expired" ? "Nobody played for a long time, so the session was closed." : "The DM ended the session. Thanks for playing!"),
 					!PLAY && ONLINE?.dungeon ? h("a", {class: "bigbtn", href: `/dungeons.html?dungeon=${encodeURIComponent(ONLINE.dungeon)}`}, "← Campaign board") : null));
+=======
+					h("div", {class: "choice__ico"}, "🚪"), h("h1", null, "You are out of this campaign"),
+					h("p", {class: "muted"}, "The DM made a new invite link, so the old one doesn't work any more. If you should be playing, ask the DM for the new link."),
+					h("a", {class: "bigbtn", href: "/"}, "← Home")));
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 			}
 			else if (m.t === "moved") {
 				// the campaign went on to another fight: follow it with the same name and hero
@@ -166,8 +177,12 @@
 		const mk = `${S.map.w}x${S.map.h}|${S.map.tiles.join("")}|${JSON.stringify(S.map.props || [])}|${S.scenario?.theme}`;
 		if (S.mapArt && !window.DTMapArt) window.DTMapArt = S.mapArt;   // an online game brings its map textures
 		if (first || mk !== mapKey) { mapKey = mk; if (!first) { anim.clear(); visCache = {key: null, set: null}; } fitView(); buildMapLayer(); }
+<<<<<<< HEAD
 		syncSoon();
 		if (prevCur !== S.current) { mode = null; abFilter = null; if (!first && S.phase === "combat" && iControl()) closeDrawers(); }
+=======
+		if (prevCur !== S.current) { mode = null; if (!first && S.phase === "combat" && iControl()) showSheet("actions"); }
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 		if (mode && !S.options) mode = null;
 		// joined from a campaign: take control of my hero as soon as it is on the map
 		const camp = params.get("campaign") && store.get(`campaign:${params.get("campaign")}`);
@@ -1088,7 +1103,11 @@
 			}
 			return;
 		}
+<<<<<<< HEAD
 		if (u) { selected = u.id; spawning = false; renderInfo(); renderOrder(); draw(); if (!(iControl() && u.id === S.current)) showDetails(true); }
+=======
+		if (u) { selected = u.id; spawning = false; renderInfo(); draw(); if (!(iControl() && u.id === S.current)) showSheet("info"); }
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 		if (iControl() && S.options.move.some(([mx, my]) => mx === x && my === y)) cmd({t: "move", x, y});
 	});
 	// phones and tablets: one finger pans, two fingers zoom, a tap is a click, the DM drags tokens during setup
@@ -1108,6 +1127,7 @@
 	window.addEventListener("keydown", e => { if (e.key === "Escape") { mode = null; renderActions(); hintText(); draw(); } if (e.key === " " && iControl() && document.activeElement === document.body) { e.preventDefault(); cmd({t: "end"}); } });
 	function unitAt (x, y) { return [...S.units].reverse().find(u => !u.dead && x >= u.x && x < u.x + u.size && y >= u.y && y < u.y + u.size) || S.units.find(u => x >= u.x && x < u.x + u.size && y >= u.y && y < u.y + u.size); }
 
+<<<<<<< HEAD
 	/* ====================== panels: the log (left), the details (right); on phones both slide in ====================== */
 
 	const small = () => matchMedia("(max-width: 820px)").matches;
@@ -1137,6 +1157,29 @@
 		$(".top").classList.remove("top--open");
 		if (["btnLibChar", "btnSpawn", "btnNext"].includes(b.id)) setTimeout(() => showDetails(true), 0);
 	});
+=======
+	/* ====================== phones: the menu and the panel at the bottom ====================== */
+
+	const small = () => matchMedia("(max-width: 820px)").matches;
+	function setSheet (p) {
+		const sh = $("#sheet");
+		if (p === sh.dataset.sheet && p) p = "";          // the open tab again: fold the panel
+		sh.dataset.sheet = p;
+		document.querySelectorAll("#sheetTabs button").forEach(b => b.classList.toggle("on", !!p && b.dataset.p === p));
+		$("#sheetTabs .sheet__hide").textContent = p ? "▾" : "▴";
+		requestAnimationFrame(resize);
+	}
+	document.querySelectorAll("#sheetTabs button").forEach(b => b.onclick = () => setSheet(b.dataset.p || ($("#sheet").dataset.sheet ? "" : "actions")));
+	$("#btnMenu").onclick = e => { e.stopPropagation(); $(".top").classList.toggle("top--open"); };
+	document.addEventListener("click", e => { if (!e.target.closest(".top")) $(".top").classList.remove("top--open"); });
+	// a tool of the menu opens its dialog in the Details tab
+	document.querySelector(".top__right").addEventListener("click", e => {
+		if (!small() || !e.target.closest("button, label")) return;
+		$(".top").classList.remove("top--open");
+		if (["btnLibChar", "btnSpawn", "btnNext"].includes(e.target.closest("button, label").id)) { $("#sheet").dataset.sheet = ""; setSheet("info"); }
+	});
+	const showSheet = p => { if (small() && $("#sheet").dataset.sheet !== p) { $("#sheet").dataset.sheet = ""; setSheet(p); } };
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 
 	/* ====================== top bar ====================== */
 
@@ -1171,7 +1214,10 @@
 	$("#btnReset").onclick = () => { if (confirm("Restart this scenario? Imported characters are kept.")) send({t: "reset"}); };
 	// a campaign's players use the campaign link (they pick their hero there); a quick battle uses the game code
 	$("#btnInvite").onclick = async () => {
+<<<<<<< HEAD
 		if (ONLINE) { const url = await DTOnline.playerLink(ONLINE); try { await navigator.clipboard.writeText(url); toast("Online player link copied"); } catch (e) { prompt("Online player link:", url); } return; }
+=======
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 		const me0 = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
 		const base = /^(localhost|127\.|\[::1\])/.test(location.hostname) && me0.lan?.length ? me0.lan[0] : location.origin;
 		const d = S.dungeon ? await fetch(`/api/lib/dungeons/${encodeURIComponent(S.dungeon.id)}`).then(r => r.json()).catch(() => null) : null;
@@ -1255,7 +1301,11 @@
 			h("a", {class: "bigbtn bigbtn--ghost", href: "../"}, "About D&D Tactics")));
 	}
 	// reopening the DM link (or coming from the Dungeons page) goes straight into the game
+<<<<<<< HEAD
 	else if (params.get("room") && params.get("dm")) connect(params.get("room"), "dm", params.get("dm"), "DM");
+=======
+	if (params.get("room") && params.get("dm")) connect(params.get("room"), "dm", params.get("dm"), "DM");
+>>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 	// coming from the campaign page: straight into the fight with the name chosen there
 	else if (params.get("room") && params.get("campaign")) {
 		const camp = store.get(`campaign:${params.get("campaign")}`) || {};
