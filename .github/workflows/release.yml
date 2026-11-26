@@ -3,12 +3,8 @@ name: Release
 # A tag v* (e.g. v0.16.0) publishes:
 #   1. the container image on GHCR (:v0.16.0, :0.16.0, :latest), amd64 + arm64
 #   2. the Helm chart on GHCR (oci://ghcr.io/<owner>/dnd-tactics/dnd-tactics --version 0.16.0)
-<<<<<<< HEAD
 #   3. the online session server on Cloudflare Workers (only when the CLOUDFLARE_* secrets are set: docs/online.md)
 #   4. on GitHub Pages: the project page and the players' page of online games (/play/), for the latest release
-=======
-#   3. the project page on GitHub Pages, for the latest release
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 on:
   push:
     tags:
@@ -67,11 +63,7 @@ jobs:
             echo "::warning::package.json says ${PKG} but the tag is ${{ steps.meta.outputs.tag }}"
           fi
           # every JavaScript file must at least parse
-<<<<<<< HEAD
           find server.js lib public tools worker -name '*.js' -print0 | xargs -0 -n1 node --check
-=======
-          find server.js lib public tools -name '*.js' -print0 | xargs -0 -n1 node --check
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
           node -e "for (const f of require('fs').readdirSync('scenarios').filter(f => f.endsWith('.json'))) JSON.parse(require('fs').readFileSync('scenarios/' + f))"
 
       - name: Log in to GitHub Container Registry
@@ -161,7 +153,6 @@ jobs:
             echo "**GitHub Pages** — project page updated to ${TAG}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-<<<<<<< HEAD
   sessions:
     needs: release
     runs-on: ubuntu-latest
@@ -196,8 +187,6 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-=======
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
   pages:
     needs: release
     runs-on: ubuntu-latest
@@ -223,11 +212,8 @@ jobs:
             -e "s|__REPO__|${{ github.repository }}|g" \
             -e "s|__DATE__|$(date -u +%Y-%m-%d)|g" \
             _site/index.html
-<<<<<<< HEAD
           # the players' page of online games: the game client, served from GitHub Pages
           node tools/build-play.js _site/play
-=======
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 
       - name: Setup Pages
         uses: actions/configure-pages@v6
