@@ -15,11 +15,7 @@
 	async function load () {
 		[me, dungeons, chars, maps, scenarios] = await Promise.all([
 			fetch("/api/me").then(r => r.json()), api.list("dungeons"), api.list("characters"), api.list("maps"), fetch("/api/scenarios").then(r => r.json())]);
-<<<<<<< HEAD
 		$("#meBtn").textContent = `${me.user || "Dungeon Master"} ▾`;
-=======
-		$("#meBtn").textContent = `🛡 ${me.user || "Dungeon Master"} ▾`;
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 		render();
 	}
 
@@ -37,12 +33,8 @@
 						const party = (d.party || []).map(id => chars.find(c => c.id === id)).filter(Boolean);
 						const live = d.activeRoom && d.activeAt && Date.now() - d.activeAt < 12 * 3600e3;
 						return h("div", {class: "tile"},
-<<<<<<< HEAD
 							h("div", {style: {display: "flex", gap: "8px", alignItems: "center"}}, h("h3", {class: "tile__title", style: {flex: 1}}, d.name || "Untitled"), d.id.startsWith("ex-") ? h("span", {class: "badge"}, "example") : null,
 								d.online ? h("span", {class: "badge badge--live", title: "An online session is open"}, "online") : live ? h("span", {class: "badge badge--live", title: `Game ${d.activeRoom}`}, "live") : null),
-=======
-							h("div", {style: {display: "flex", gap: "8px", alignItems: "center"}}, h("h3", {class: "tile__title", style: {flex: 1}}, d.name || "Untitled"), d.id.startsWith("ex-") ? h("span", {class: "badge"}, "example") : null, live ? h("span", {class: "badge badge--live", title: `Game ${d.activeRoom}`}, "live") : null),
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 							h("div", {class: "tile__sub"}, `${(d.fights || []).length} fights · ${party.length} heroes · ${(d.npcs || []).length} NPCs`),
 							d.description ? h("div", {class: "tile__sub"}, d.description) : null,
 							h("div", {class: "party"}, party.length ? party.map(c => {
@@ -54,13 +46,9 @@
 								h("button", {class: "bigbtn bigbtn--sm bigbtn--blue", on: {click: () => copy(joinLink(d), "Player link")}}, "Copy")),
 							h("div", {class: "tile__actions"},
 								h("a", {class: "bigbtn bigbtn--sm", href: `/dungeons.html?dungeon=${encodeURIComponent(d.id)}`}, "Open board"),
-<<<<<<< HEAD
 								d.online ? h("a", {class: "bigbtn bigbtn--sm bigbtn--blue", href: DTOnline.gameUrl(d.online, d.id)}, "Online game") : null,
 								d.online ? h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", on: {click: async () => { const url = await DTOnline.playerLink(d.online); copy(url, "Online player link"); }}}, "Online link") : null,
 								live && !d.online ? h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", on: {click: () => resume(d)}}, "Back to the fight") : null,
-=======
-								live ? h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", on: {click: () => resume(d)}}, "Back to the fight") : null,
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 								h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", title: "Delete", on: {click: async () => { if (!confirm(`Delete the campaign “${d.name}”? Characters and maps stay.`)) return; await api.del("dungeons", d.id); load(); }}}, "Delete")));
 					}),
 					h("div", {class: "tile tile--new", on: {click: newCampaign}}, h("b", null, "+"), "New campaign"))),
@@ -161,7 +149,6 @@
 		const r = await fetch("/api/examples", {method: "POST"}).then(x => x.json());
 		toast(`${r.copied} example files restored`); load();
 	};
-<<<<<<< HEAD
 	// playing online: where the session server and the players' page are
 	async function onlineSettings () {
 		const c = await fetch("/api/settings/online").then(r => r.json());
@@ -184,8 +171,6 @@
 	$("#onBtn").onclick = onlineSettings;
 	if (location.hash === "#online") setTimeout(onlineSettings, 300);
 	window.addEventListener("hashchange", () => { if (location.hash === "#online") onlineSettings(); });
-=======
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 	$("#outBtn").onclick = async () => { await fetch("/api/dm/logout", {method: "POST"}); location.href = "/"; };
 	$("#pwBtn").onclick = () => {
 		const old = h("input", {type: "password", autocomplete: "current-password"});

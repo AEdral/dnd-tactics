@@ -12,20 +12,13 @@ const {load} = require("./lib/data");
 const ASSETS = require("./lib/assets");
 const LIB = require("./lib/library");
 const AUTH = require("./lib/auth");
-<<<<<<< HEAD
 const SESSION = require("./lib/session");
 const ONLINE = require("./lib/online");
-=======
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 
 const PORT = Number(process.env.PORT || 3000);
 const VERSION = require("./package.json").version;
 const PUB = path.join(__dirname, "public");
 const SAVES = path.resolve(process.env.SAVES_DIR || path.join(__dirname, "saves"));
-<<<<<<< HEAD
-=======
-const MAX_UNDO = 2; // the DM can go back to the start of the current turn or of the 2 previous ones
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 
 const rooms = new Map();
 const code = () => crypto.randomBytes(3).toString("hex").toUpperCase();
@@ -89,44 +82,6 @@ function kickPlayers (dungeonId) {
 		broadcast(room);
 	}
 	return n;
-<<<<<<< HEAD
-=======
-}
-
-/* what each role may see */
-function view (room, who) {
-	const st = room.st;
-	const dm = who.role === "dm";
-	const units = st.units.filter(u => dm || !u.hidden).map(u => {
-		const mine = u.owner === who.id;
-		const out = {
-			id: u.id, name: u.name, side: u.side, kind: u.kind, x: u.x, y: u.y, size: u.size, ac: u.ac, speed: u.speed, auto: u.auto, owner: u.owner,
-			ownerName: room.players[u.owner]?.name || null, conditions: [...new Set(u.conditions.filter(c => !["hypnotized", "dominated", "suggested"].includes(c.name) || dm || u.side === "party").map(c => c.name))], dead: u.dead, hidden: u.hidden,
-			initiative: u.initiative != null ? Math.floor(u.initiative) : null, concentration: u.concentration?.name || null, reactionUsed: u.reactionUsed,
-			death: u.death, stable: u.stable, portrait: u.portrait || null, token: u.token || null, vision: u.vision || 60, classes: u.classes || null, cr: u.cr ?? null, pregen: !!u.pregen,
-		};
-		const full = dm || u.side === "party";
-		out.facing = u.facing || 0; out.tokenCustom = !!u.tokenDefault; if (u.libraryId) out.libraryId = u.libraryId;
-		out.tokenScale = u.tokenScale || 1; out.sizeCat = u.sizeCat || null;
-		if (dm && u.statblock) out.statblock = u.statblock;
-		if (full && u.hitDice) out.hitDice = u.hitDice;
-		if (full) Object.assign(out, {hp: u.hp, maxHp: u.maxHp, temp: u.temp, saves: u.saves, mods: u.mods, slots: u.slots, policy: u.policy, favored: u.favored || null, sorcery: u.sorcery || null, ac: E.acOf(u), attacks: u.attacks.map(a => ({id: a.id, name: a.name, toHit: a.toHit, damage: a.damage})), spells: (u.spells || []).map(s => ({key: s.key, name: s.name, level: s.level})), specials: (u.specials || []).map(s => ({id: s.id, name: s.name, ready: s.ready}))});
-		else out.status = u.hp <= 0 ? "down" : u.hp <= u.maxHp / 2 ? "bloodied" : "healthy";
-		void mine;
-		return out;
-	});
-	const cur = E.current(st);
-	const canControl = cur && (dm || cur.owner === who.id);
-	return {
-		t: "state", you: who, room: room.code, scenario: {id: room.scenarioId, name: st.name, description: st.description, theme: st.theme},
-		dungeon: st.dungeon || null, rest: st.rest || null,
-		map: st.map, light: st.light || "bright", zones: (st.zones || []).map(z => ({kind: z.kind, owner: z.owner, area: z.area || null, point: z.point || null, name: z.name})), units, order: st.order, round: st.round, turn: st.turn, phase: st.phase, winner: st.winner || null,
-		budget: st.budget && cur ? {...st.budget, reactionUsed: cur.reactionUsed} : null, current: cur?.id || null,
-		log: st.log.slice(-120), players: room.players, paused: room.paused,
-		undo: dm ? room.history.map((h, i) => ({i, round: h.round, name: h.name})).reverse() : null,
-		options: canControl && st.phase === "combat" && !(cur.auto && !room.paused && !dm) ? E.options(st) : (canControl && dm ? E.options(st) : null),
-	};
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 }
 
 function broadcast (room) {
@@ -281,7 +236,6 @@ const server = http.createServer(async (req, res) => {
 			|| (/^\/api\/lib\/(maps|dungeons)\//.test(url.pathname) && req.method !== "GET")
 			|| /^\/api\/lib\/dungeons/.test(url.pathname)
 			|| (/^\/api\/lib\/characters\//.test(url.pathname) && req.method === "DELETE")
-<<<<<<< HEAD
 			|| /^\/api\/dungeon\//.test(url.pathname)
 			|| /^\/api\/(online|settings)\//.test(url.pathname);
 		if (dmOnly && !isDm) return json(403, {error: "Only the DM can do that: log in as DM"});
@@ -301,11 +255,6 @@ const server = http.createServer(async (req, res) => {
 				return json(200, ONLINE.attach(b.dungeon, b.session || null, mine));
 			} catch (e) { return json(400, {error: e.message}); }
 		}
-=======
-			|| /^\/api\/dungeon\//.test(url.pathname);
-		if (dmOnly && !isDm) return json(403, {error: "Only the DM can do that: log in as DM"});
-
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 		if (url.pathname === "/api/examples" && req.method === "POST") {
 			if (!isDm) return json(403, {error: "DM only"});
 			return json(200, {copied: LIB.seedExamples({force: true})});
@@ -408,11 +357,7 @@ const server = http.createServer(async (req, res) => {
 				for await (const ch of req) { n += ch.length; if (n > 20 * 1024 * 1024) return json(413, {error: "Too large"}); chunks.push(ch); }
 				const obj = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 				// the party's status of a dungeon is changed only by games and by the rests of the board, never by an editor's save
-<<<<<<< HEAD
 				if (kind === "dungeons") { obj.status = old?.status || {}; obj.resting = old?.resting || null; obj.invite = old?.invite || inviteKey(); obj.done = obj.done || old?.done || []; obj.online = old?.online; }
-=======
-				if (kind === "dungeons") { obj.status = old?.status || {}; obj.resting = old?.resting || null; obj.invite = old?.invite || inviteKey(); obj.done = obj.done || old?.done || []; }
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 				if (owned) obj.owner = old ? old.owner : user;      // a new campaign or map belongs to its DM; the shared ones stay shared
 				return json(200, LIB.put(kind, id, obj));
 			}

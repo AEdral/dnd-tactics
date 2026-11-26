@@ -49,11 +49,7 @@
 	};
 	/** the navigation bar of the DM's tools (players, who reach the Characters page from a campaign, see only the way back) */
 	const nav = current => {
-<<<<<<< HEAD
 		const el = h("nav", {class: "nav"}, h("a", {class: "nav__brand", href: "/"}, "D&D Tactics"));
-=======
-		const el = h("nav", {class: "nav"}, h("a", {class: "nav__brand", href: "/"}, "⚔ D&D Tactics"));
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 		fetch("/api/me").then(r => r.json()).then(me => {
 			if (!me.dm) return;
 			el.append(...[["/dm.html", "Home"], ["/dungeons.html", "Campaigns"], ["/maps.html", "Maps"], ["/characters.html", "Characters"]]

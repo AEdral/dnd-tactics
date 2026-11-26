@@ -9,11 +9,8 @@ Rules data (monsters, spells, items, classes) comes from [5etools](https://5e.to
 | | |
 |---|---|
 | Project page (latest release) | https://aedral.github.io/dnd-tactics/ |
-<<<<<<< HEAD
 | Players' page of online games | https://aedral.github.io/dnd-tactics/play/ |
 | Online session server | Cloudflare Worker `dnd-tactics-sessions` (`worker/`, see [docs/online.md](docs/online.md)) |
-=======
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 | Container image | `ghcr.io/aedral/dnd-tactics` (`:vX.Y.Z`, `:X.Y.Z`, `:latest`; amd64 + arm64) |
 | Helm chart | `oci://ghcr.io/aedral/dnd-tactics/dnd-tactics` |
 | Docker Compose | http://localhost:3080 |
@@ -54,21 +51,16 @@ git push origin v0.16.0
 
 1. checks that the code parses, then builds and pushes the image to GHCR: `:v0.16.0`, `:0.16.0`, `:latest` (amd64 + arm64)
 2. lints, packages and pushes the Helm chart to GHCR (`--version 0.16.0`, image tag `v0.16.0`)
-<<<<<<< HEAD
 3. deploys the online session server (`worker/`) to Cloudflare Workers, if the `CLOUDFLARE_API_TOKEN` and
    `CLOUDFLARE_ACCOUNT_ID` secrets are set ([docs/online.md](docs/online.md))
 4. publishes on GitHub Pages `pages/` (the project page, with the commands of that release) and `play/`, the players'
    page of online games (`node tools/build-play.js`)
-=======
-3. publishes `pages/` on GitHub Pages: the project page, with the commands of that release
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 
 GitHub Pages can't run the game (it needs the Node server): it shows the project page with the install commands of the
 latest release. One-time setup: **Settings → Pages → Source: GitHub Actions** (if the first run fails with *Get Pages site
 failed*, set it and re-run the workflow); to pull without logging in, make the two GHCR packages (`dnd-tactics` and
 `dnd-tactics/dnd-tactics`) public in their *Package settings*. Method: [docs/repo-org.md](docs/repo-org.md).
 
-<<<<<<< HEAD
 ## Online games
 
 Players don't need to be on your network: the DM's app sends a fight to a small session server on Cloudflare (free
@@ -78,8 +70,6 @@ party's status goes back into the campaign on the DM's computer. On the campaign
 ▷ on your own server. Setup (Cloudflare account, two GitHub secrets, one setting in the DM home) and details:
 **[docs/online.md](docs/online.md)**.
 
-=======
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 ## Start from source
 
 Requires **Node.js 18+** and nothing else (no `npm install`).
@@ -260,15 +250,9 @@ The start page has two choices:
 
 ## Phones and tablets
 
-<<<<<<< HEAD
 Every page works on a phone. In the game the turn order stays over the map, the map takes the screen (one finger pans,
 two fingers zoom, a tap is a click; the DM drags tokens during setup) and the action bar is at the bottom; the combat log
 (*☰ Log*) and the details (ⓘ, or a tap on a creature) slide in from the sides. The DM's other tools are under ⋯.
-=======
-Every page works on a phone. In the game, the initiative is a strip at the top, the map takes the screen (one finger pans,
-two fingers zoom, a tap is a click; the DM drags tokens during setup) and the actions, the details of a creature and the
-combat log are tabs of the panel at the bottom (tap the open tab, or ▾, to fold it). The DM's buttons are in the ☰ menu.
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 On the board, the fights scroll sideways in each level and the *Level* menu of a card moves it to another level (drag & drop
 needs a mouse); the map editor and the Fight manager draw and place with one finger and pan / zoom with two.
 
@@ -366,13 +350,10 @@ Dockerfile           the server image (/data volume)       docker-compose.yml   
 helm/dnd-tactics/    Kubernetes chart (deployment, service, ingress, volume)
 .github/workflows/   release.yml: tag v* → image + chart on GHCR, project page on GitHub Pages
 pages/               the project page published on GitHub Pages (__TAG__ etc. filled in by the workflow)
-<<<<<<< HEAD
 worker/              the online session server: Cloudflare Worker + Durable Object (index.js), Node runner (dev.js)
 lib/session.js       a game in progress (views, undo, AI turns, commands): shared by server.js and worker/
 lib/online.js        the DM's side of online games: builds fights, saves the party back; public/online.js in the browser
 tools/build-play.js  builds the players' page of online games
-=======
->>>>>>> fb9087245e69bcee9e7812e59d4172e079a84e9c
 docs/                release method, screenshots
 ```
 
