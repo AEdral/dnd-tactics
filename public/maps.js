@@ -4,7 +4,7 @@
 	const {h, $, fill, uid, api, toast, nav} = UI;
 	$("#nav").replaceWith(nav("Maps"));
 	const back = new URLSearchParams(location.search).get("back");
-	if (back && back.startsWith("/")) document.querySelector(".nav").append(h("a", {class: "nav__a nav__back", href: back}, "← Back to the dungeon"));
+	if (back && back.startsWith("/")) document.querySelector(".nav").append(h("a", {class: "nav__a nav__back", href: back}, "← Back"));
 
 	const cv = $("#cv"); const ctx = cv.getContext("2d");
 	let maps = []; let map = null; let dirty = false;

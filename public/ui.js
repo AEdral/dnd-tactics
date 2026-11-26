@@ -47,9 +47,16 @@
 		t.textContent = msg; t.classList.remove("hidden");
 		clearTimeout(toastT); toastT = setTimeout(() => t.classList.add("hidden"), 2600);
 	};
-	/** the navigation bar of the DM's tools */
-	const nav = current => h("nav", {class: "nav"},
-		h("a", {class: "nav__brand", href: "/"}, "D&D Tactics"),
-		[["/", "Play"], ["/maps.html", "Maps"], ["/characters.html", "Characters"], ["/dungeons.html", "Dungeons"]].map(([href, l]) => h("a", {href, class: `nav__a ${current === l ? "nav__a--on" : ""}`}, l)));
+	/** the navigation bar of the DM's tools (players, who reach the Characters page from a campaign, see only the way back) */
+	const nav = current => {
+		const el = h("nav", {class: "nav"}, h("a", {class: "nav__brand", href: "/"}, "⚔ D&D Tactics"));
+		fetch("/api/me").then(r => r.json()).then(me => {
+			if (!me.dm) return;
+			el.append(...[["/dm.html", "Home"], ["/dungeons.html", "Campaigns"], ["/maps.html", "Maps"], ["/characters.html", "Characters"]]
+				.map(([href, l]) => h("a", {href, class: `nav__a ${current === l || (current === "Dungeons" && l === "Campaigns") ? "nav__a--on" : ""}`}, l)),
+			h("button", {class: "nav__a nav__out", title: "Log out", on: {click: async () => { await fetch("/api/dm/logout", {method: "POST"}); location.href = "/"; }}}, "Log out"));
+		}).catch(() => {});
+		return el;
+	};
 	window.UI = {h, $, fill, uid, api, pickFile, toast, nav};
 })();

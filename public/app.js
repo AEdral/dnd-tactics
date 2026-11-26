@@ -26,34 +26,37 @@
 		get: k => { try { return JSON.parse(localStorage.getItem(`dndt:${k}`)); } catch (e) { return null; } },
 		set: (k, v) => { try { localStorage.setItem(`dndt:${k}`, JSON.stringify(v)); } catch (e) { /* private mode */ } },
 	};
-	let scenarios = [];
-	fetch("/api/scenarios").then(r => r.json()).then(list => {
-		scenarios = list;
-		$("#scenario").append(...list.map(s => h("option", {value: s.id}, `${s.name} (level ${s.level})`)));
-		const show = () => { $("#scDesc").textContent = scenarios.find(s => s.id === $("#scenario").value)?.description || ""; };
-		$("#scenario").onchange = show; show();
-	});
-	$("#joinName").value = store.get("name") || "";
-	if (params.get("room")) $("#joinCode").value = params.get("room");
-	fetch("/api/lib/dungeons").then(r => r.json()).then(list => {
-		if (!list.length) return;
-		$("#dungeonSel").replaceChildren(...list.map(d => h("option", {value: d.id}, `${d.name} (${(d.fights || []).length} fights)`)));
-		$("#createDg").disabled = false;
+	// Login as DM: the first time, the password typed becomes the DM password of this server
+	fetch("/api/me").then(r => r.json()).then(me0 => {
+		if (me0.dm) {
+			$("#dmText").textContent = "You are logged in as the Dungeon Master.";
+			$("#dmPwField").classList.add("hidden"); $("#dmGo").textContent = "Open the DM home →";
+		} else if (!me0.hasPassword) {
+			$("#dmText").textContent = "First time here: choose the DM password of this server (players never need it).";
+			$("#dmPwLabel").textContent = "Choose a DM password"; $("#dmPw").autocomplete = "new-password";
+		}
+		if (params.get("login") === "dm" && !me0.dm) $("#dmPw").focus();
 	}).catch(() => {});
-	$("#createDg").onclick = async () => {
-		const r = await fetch("/api/rooms", {method: "POST", body: JSON.stringify({dungeon: $("#dungeonSel").value})});
-		if (!r.ok) { $("#lobbyErr").textContent = await r.text(); return; }
-		const j = await r.json();
-		store.set(`dm:${j.code}`, j.dmKey);
-		history.replaceState(null, "", `/?room=${j.code}&dm=${j.dmKey}`);
-		connect(j.code, "dm", j.dmKey, "DM");
+	$("#dmForm").onsubmit = async e => {
+		e.preventDefault();
+		const next = params.get("next") && params.get("next").startsWith("/") ? params.get("next") : "/dm.html";
+		if (!$("#dmPwField").classList.contains("hidden")) {
+			const r = await fetch("/api/dm/login", {method: "POST", body: JSON.stringify({password: $("#dmPw").value})});
+			if (!r.ok) { $("#dmErr").textContent = (await r.json().catch(() => ({}))).error || "Login failed"; $("#dmPw").select(); return; }
+		}
+		location.href = next;
 	};
-	$("#create").onclick = async () => {
-		const r = await fetch("/api/rooms", {method: "POST", body: JSON.stringify({scenario: $("#scenario").value})}).then(x => x.json());
-		store.set(`dm:${r.code}`, r.dmKey);
-		history.replaceState(null, "", `/?room=${r.code}&dm=${r.dmKey}`);
-		connect(r.code, "dm", r.dmKey, "DM");
+	// Join a campaign: the link (…/join/<id>) or just its code
+	$("#joinForm").onsubmit = e => {
+		e.preventDefault();
+		const v = $("#campLink").value.trim();
+		const id = (v.match(/\/join\/([A-Za-z0-9_-]+)/) || [])[1] || (/^[A-Za-z0-9_-]{6,}$/.test(v) ? v : null);
+		if (!id) { $("#joinErr").textContent = "Paste the campaign link your DM sent you"; return; }
+		location.href = `/join/${id}`;
 	};
+	$("#codeToggle").onclick = () => $("#codeBox").classList.toggle("hidden");
+	$("#joinName").value = store.get("name") || "";
+	if (params.get("room")) { $("#joinCode").value = params.get("room"); $("#codeBox").classList.remove("hidden"); }
 	$("#join").onclick = () => {
 		const name = $("#joinName").value.trim() || "Player";
 		store.set("name", name);
@@ -76,6 +79,14 @@
 			if (m.t === "welcome") { store.set(`pid:${room}`, m.playerId); $("#lobby").classList.add("hidden"); $("#game").classList.remove("hidden"); resize(); }
 			else if (m.t === "error") { toast(m.msg); if (!S) $("#lobbyErr").textContent = m.msg; }
 			else if (m.t === "state") onState(m);
+			else if (m.t === "moved") {
+				// the campaign went on to another fight: follow it with the same name and hero
+				toast("The DM started another fight: joining it…");
+				const q = new URLSearchParams(location.search); q.set("room", m.room);
+				history.replaceState(null, "", `/?${q}`);
+				try { ws.onclose = null; ws.close(); } catch (e) { /* gone */ }
+				S = null; claimed.clear(); connect(m.room, role, dmKey, name);
+			}
 		};
 		ws.onclose = () => { if (S) { toast("Connection lost, reconnecting…"); setTimeout(() => connect(room, role, dmKey, name), Math.min(5000, 500 * ++retry)); } };
 	}
@@ -94,6 +105,7 @@
 	const floaters = [];
 
 	let mapKey = null;
+	const claimed = new Set();
 	function onState (m) {
 		const first = !S;
 		const prevCur = S?.current;
@@ -104,6 +116,12 @@
 		if (first || mk !== mapKey) { mapKey = mk; if (!first) { anim.clear(); visCache = {key: null, set: null}; } fitView(); buildMapLayer(); }
 		if (prevCur !== S.current) mode = null;
 		if (mode && !S.options) mode = null;
+		// joined from a campaign: take control of my hero as soon as it is on the map
+		const camp = params.get("campaign") && store.get(`campaign:${params.get("campaign")}`);
+		if (camp?.charId && me.role !== "dm") {
+			const mine = S.units.find(u => u.libraryId === camp.charId && u.side === "party");
+			if (mine && !mine.owner && !claimed.has(mine.id)) { claimed.add(mine.id); send({t: "claim", uid: mine.id}); }
+		}
 		// floating numbers from the new log lines
 		for (const l of S.log) {
 			if (l.i <= lastLog) continue;
@@ -906,7 +924,13 @@
 	$("#btnSpawn").onclick = () => spawnDialog();
 	$("#btnPause").onclick = () => send({t: "pause", value: !S.paused});
 	$("#btnReset").onclick = () => { if (confirm("Restart this scenario? Imported characters are kept.")) send({t: "reset"}); };
-	$("#btnInvite").onclick = () => { const url = `${location.origin}/?room=${S.room}`; navigator.clipboard?.writeText(url); toast(`Player link copied: ${url}`); };
+	// a campaign's players use the campaign link (they pick their hero there); a quick battle uses the game code
+	$("#btnInvite").onclick = async () => {
+		const me0 = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
+		const base = /^(localhost|127\.|\[::1\])/.test(location.hostname) && me0.lan?.length ? me0.lan[0] : location.origin;
+		const url = S.dungeon ? `${base}/join/${S.dungeon.id}` : `${base}/?room=${S.room}`;
+		try { await navigator.clipboard.writeText(url); toast(`Player link copied: ${url}`); } catch (e) { prompt("Player link:", url); }
+	};
 	document.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => { if (confirm(b.title + "?")) send({t: "undo", n: Number(b.dataset.undo)}); });
 	// characters of the library (Characters page): DM and players can bring one into the game
 	$("#btnLibChar").onclick = async () => {
@@ -927,4 +951,12 @@
 	};
 	// reopening the DM link (or coming from the Dungeons page) goes straight into the game
 	if (params.get("room") && params.get("dm")) connect(params.get("room"), "dm", params.get("dm"), "DM");
+	// coming from the campaign page: straight into the fight with the name chosen there
+	else if (params.get("room") && params.get("campaign")) {
+		const camp = store.get(`campaign:${params.get("campaign")}`) || {};
+		connect(params.get("room").toUpperCase(), "player", null, camp.name || store.get("name") || "Player");
+		$("#btnLeave").href = `/join/${encodeURIComponent(params.get("campaign"))}`; $("#btnLeave").classList.remove("hidden");
+		// the hero was chosen on the campaign page
+		$("#btnLibChar").classList.add("hidden"); $("#btnImport").classList.add("hidden");
+	}
 })();

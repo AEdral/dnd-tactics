@@ -5,32 +5,45 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>D&amp;D Tactics</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/home.css">
 </head>
 <body>
-<div id="lobby" class="lobby">
-	<div class="lobby__card">
-		<h1>D&amp;D Tactics</h1>
-		<p class="muted">Turn-based 5e combat on a grid, with the rules and data of 5etools.</p>
-		<div class="lobby__cols">
-			<section>
+<div id="lobby" class="home">
+	<div class="landing"><div class="landing__in">
+		<div class="landing__head">
+			<div class="brand"><div class="brand__logo">⚔</div><div class="brand__name">D&amp;D Tactics</div></div>
+			<p>Turn-based 5e battles on a grid, with the rules and the data of 5etools.</p>
+		</div>
+		<div class="choices">
+			<section class="choice">
+				<div class="choice__ico">🛡</div>
 				<h2>Dungeon Master</h2>
-				<label>Scenario <select id="scenario"></select></label>
-				<p id="scDesc" class="muted small"></p>
-				<button id="create" class="btn btn--primary">Create game</button>
-				<hr class="sep">
-				<label>…or play a dungeon <select id="dungeonSel"><option value="">(none yet: make one in Dungeons)</option></select></label>
-				<button id="createDg" class="btn btn--primary" disabled>Start dungeon</button>
-				<p class="small"><a href="/maps.html">Maps</a> · <a href="/characters.html">Characters</a> · <a href="/dungeons.html">Dungeons</a></p>
+				<p id="dmText">Your campaigns, maps, characters and fights. Players join with the link of a campaign.</p>
+				<form id="dmForm" class="choice__form">
+					<label class="field" id="dmPwField"><span id="dmPwLabel">DM password</span><input id="dmPw" type="password" autocomplete="current-password" placeholder="••••••"></label>
+					<button class="bigbtn" id="dmGo" type="submit">Login as DM</button>
+					<div class="formerr" id="dmErr"></div>
+				</form>
 			</section>
-			<section>
-				<h2>Player</h2>
-				<label>Game code <input id="joinCode" maxlength="6" placeholder="e.g. 4F2A9C"></label>
-				<label>Your name <input id="joinName" maxlength="30" placeholder="Name"></label>
-				<button id="join" class="btn btn--primary">Join game</button>
+			<section class="choice choice--player">
+				<div class="choice__ico">🎲</div>
+				<h2>Join a campaign</h2>
+				<p>Paste the link your DM gave you (or its code), then pick your hero or bring a new one.</p>
+				<form id="joinForm" class="choice__form">
+					<label class="field"><span>Campaign link or code</span><input id="campLink" placeholder="http://…/join/… or the code" autocomplete="off"></label>
+					<button class="bigbtn bigbtn--blue" type="submit">Join a campaign</button>
+					<div class="formerr" id="joinErr"></div>
+					<div class="note">Got a <b>game code</b> for a quick battle instead? <button type="button" class="linkbtn" id="codeToggle">Join with a game code</button></div>
+					<div id="codeBox" class="hidden" style="display:flex;flex-direction:column;gap:8px">
+						<label class="field"><span>Game code</span><input id="joinCode" maxlength="6" placeholder="e.g. 4F2A9C"></label>
+						<label class="field"><span>Your name</span><input id="joinName" maxlength="30" placeholder="Name"></label>
+						<button class="bigbtn bigbtn--ghost" id="join" type="button">Join game</button>
+					</div>
+				</form>
 			</section>
 		</div>
-		<p id="lobbyErr" class="err"></p>
-	</div>
+		<p id="lobbyErr" class="formerr" style="text-align:center"></p>
+	</div></div>
 </div>
 
 <div id="game" class="game hidden">
@@ -38,8 +51,10 @@
 		<div class="top__title"><b id="scName"></b> <span id="roundInfo" class="muted"></span></div>
 		<div class="top__mid" id="turnBanner"></div>
 		<div class="top__right">
+			<a id="btnLeave" class="btn btn--sm hidden" href="/" title="Back to the campaign page">⌂ Campaign</a>
 			<span id="roomInfo" class="muted small"></span>
 			<span id="dmTools" class="hidden">
+				<a class="btn btn--sm" href="/dm.html" title="DM home: campaigns, characters, maps">⌂ Home</a>
 				<button id="btnInvite" class="btn btn--sm">Copy player link</button>
 				<button id="btnStart" class="btn btn--sm btn--primary">Start combat</button>
 				<button id="btnPause" class="btn btn--sm">Pause AI</button>
@@ -60,7 +75,7 @@
 				<button id="btnReset" class="btn btn--sm">Reset</button>
 			</span>
 			<button id="btnLibChar" class="btn btn--sm" title="A character from the Characters page">Add character</button>
-			<label class="btn btn--sm">Import character<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+			<label class="btn btn--sm" id="btnImport">Import character<input id="importFile" type="file" accept=".json,application/json" hidden></label>
 		</div>
 	</header>
 	<aside class="left">

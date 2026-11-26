@@ -11,6 +11,7 @@ const SC = require("./lib/scenario");
 const {load} = require("./lib/data");
 const ASSETS = require("./lib/assets");
 const LIB = require("./lib/library");
+const AUTH = require("./lib/auth");
 
 const PORT = Number(process.env.PORT || 3000);
 const PUB = path.join(__dirname, "public");
@@ -58,6 +59,13 @@ async function createRoom (scenarioId, dungeonId = null, fight = 0) {
 	const room = {code: code(), dmKey: key(), scenarioId: dungeonId ? null : scenarioId, dungeon, st, history: [], clients: new Set(), players: {}, paused: false, timer: null};
 	rooms.set(room.code, room);
 	save(room);
+	if (dungeonId) {
+		// the campaign's players follow the DM to the new fight: the campaign link points to it, the old game sends them over
+		const d = LIB.get("dungeons", dungeonId);
+		const old = d.activeRoom && (rooms.get(d.activeRoom) || restore(d.activeRoom));
+		if (old && old.code !== room.code) { old.movedTo = room.code; for (const c of old.clients) c.ws.send(JSON.stringify({t: "moved", room: room.code})); save(old); }
+		d.activeRoom = room.code; d.activeAt = Date.now(); LIB.put("dungeons", d.id, d);
+	}
 	return room;
 }
 
@@ -74,7 +82,7 @@ function view (room, who) {
 			death: u.death, stable: u.stable, portrait: u.portrait || null, token: u.token || null, vision: u.vision || 60, classes: u.classes || null, cr: u.cr ?? null, pregen: !!u.pregen,
 		};
 		const full = dm || u.side === "party";
-		out.facing = u.facing || 0; out.tokenCustom = !!u.tokenDefault;
+		out.facing = u.facing || 0; out.tokenCustom = !!u.tokenDefault; if (u.libraryId) out.libraryId = u.libraryId;
 		out.tokenScale = u.tokenScale || 1; out.sizeCat = u.sizeCat || null;
 		if (dm && u.statblock) out.statblock = u.statblock;
 		if (full && u.hitDice) out.hitDice = u.hitDice;
@@ -139,6 +147,8 @@ async function onMessage (ws, client, raw) {
 			if (!room) throw new Error("Room not found");
 			const role = msg.role === "dm" && msg.dmKey === room.dmKey ? "dm" : "player";
 			if (msg.role === "dm" && role !== "dm") throw new Error("Wrong DM key");
+			// a player arriving at a fight that is over: the campaign went on to another one
+			if (role === "player" && room.movedTo) { ws.send({t: "moved", room: room.movedTo}); return; }
 			const id = msg.playerId || key();
 			client.room = room; client.who = {id, role, name: String(msg.name || (role === "dm" ? "DM" : "Player")).slice(0, 30)};
 			if (role === "player") room.players[id] = {name: client.who.name};
@@ -240,7 +250,67 @@ async function onMessage (ws, client, raw) {
 const MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"};
 const server = http.createServer(async (req, res) => {
 	const url = new URL(req.url, "http://x");
+	const isDm = AUTH.isDm(req);
+	const json = (code, o, headers = {}) => { res.writeHead(code, {"content-type": MIME[".json"], ...headers}); res.end(JSON.stringify(o)); };
+	const body = async (max = 20 * 1024 * 1024) => { const chunks = []; let n = 0; for await (const ch of req) { n += ch.length; if (n > max) throw new Error("Too large"); chunks.push(ch); } return Buffer.concat(chunks).toString("utf8"); };
 	try {
+		/* ---- DM login (players never log in: they join a campaign with its link) ---- */
+		if (url.pathname === "/api/me") {
+			// addresses of this computer on the network, for the players' links when the DM uses "localhost"
+			const lan = isDm ? Object.values(require("os").networkInterfaces()).flat().filter(n => n && n.family === "IPv4" && !n.internal).map(n => `http://${n.address}:${PORT}`) : [];
+			return json(200, {dm: isDm, hasPassword: AUTH.hasPassword(), lan});
+		}
+		if (url.pathname === "/api/dm/login" && req.method === "POST") {
+			const {password} = JSON.parse(await body(10000) || "{}");
+			if (!AUTH.hasPassword()) AUTH.setPassword(password);         // the first login chooses the password
+			else if (!AUTH.check(password || "")) { await new Promise(r => setTimeout(r, 600)); return json(403, {error: "Wrong password"}); }
+			return json(200, {ok: true}, {"set-cookie": AUTH.setCookie(AUTH.newSession())});
+		}
+		if (url.pathname === "/api/dm/logout" && req.method === "POST") { AUTH.endSession(req); return json(200, {ok: true}, {"set-cookie": AUTH.clearCookie()}); }
+		if (url.pathname === "/api/dm/password" && req.method === "POST") {
+			if (!isDm) return json(403, {error: "DM only"});
+			const {password} = JSON.parse(await body(10000) || "{}");
+			AUTH.setPassword(password);
+			return json(200, {ok: true}, {"set-cookie": AUTH.setCookie(AUTH.newSession())});
+		}
+		// the DM's pages and the changes only the DM can make
+		if (!isDm && /^\/(dm|maps|dungeons)\.html$/.test(url.pathname)) { res.writeHead(302, {location: `/?login=dm&next=${encodeURIComponent(url.pathname + url.search)}`}); res.end(); return; }
+		const dmOnly = (url.pathname === "/api/rooms" && req.method === "POST")
+			|| (/^\/api\/lib\/(maps|dungeons)\//.test(url.pathname) && req.method !== "GET")
+			|| (/^\/api\/lib\/characters\//.test(url.pathname) && req.method === "DELETE")
+			|| /^\/api\/dungeon\//.test(url.pathname);
+		if (dmOnly && !isDm) return json(403, {error: "Only the DM can do that: log in as DM"});
+
+		if (url.pathname === "/api/examples" && req.method === "POST") {
+			if (!isDm) return json(403, {error: "DM only"});
+			return json(200, {copied: LIB.seedExamples({force: true})});
+		}
+		/* ---- campaigns: what a player sees from the campaign link ---- */
+		const cm = url.pathname.match(/^\/api\/campaign\/([A-Za-z0-9_-]+)(\/join)?$/);
+		if (cm) {
+			const d = LIB.get("dungeons", cm[1]);
+			if (!d) return json(404, {error: "This campaign doesn't exist (any more)"});
+			const live = d.activeRoom && (rooms.get(d.activeRoom) || restore(d.activeRoom));
+			if (cm[2] && req.method === "POST") {
+				// a player brings a character: it joins the party, and the game in progress if there is one
+				const {charId} = JSON.parse(await body(10000) || "{}");
+				const c = LIB.get("characters", charId);
+				if (!c) return json(404, {error: "Character not found"});
+				d.party = d.party || [];
+				if (!d.party.includes(c.id)) { d.party.push(c.id); LIB.put("dungeons", d.id, d); }
+				if (live && !live.st.units.some(u => u.libraryId === c.id && u.side === "party")) {
+					const u = SC.addPc(live.st, {...c, libraryId: c.id}, {auto: false});
+					E.log(live.st, `${u.name} joins the party.`);
+					broadcast(live);
+				}
+				return json(200, {ok: true, room: live ? live.code : null});
+			}
+			const party = (d.party || []).map(id => LIB.get("characters", id)).filter(Boolean)
+				.map(c => ({id: c.id, name: c.name, token: c.token || c.portrait || null, classes: (c.classes || []).map(x => `${x.name} ${x.level}`).join(" / "), status: d.status?.[c.id] ? {hp: d.status[c.id].hp, maxHp: d.status[c.id].maxHp, dead: d.status[c.id].dead} : null}));
+			return json(200, {id: d.id, name: d.name, description: d.description || "", fights: (d.fights || []).length, party,
+				room: live && !live.movedTo ? live.code : null, fight: live && !live.movedTo ? live.st.dungeon?.fight || null : null, phase: live ? live.st.phase : null});
+		}
+		if (/^\/join\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)) { res.writeHead(200, {"content-type": MIME[".html"], "cache-control": "no-cache"}); fs.createReadStream(path.join(PUB, "join.html")).pipe(res); return; }
 		if (url.pathname.startsWith("/assets/")) {
 			const f = ASSETS.file(url.pathname.slice(8));
 			if (!f) { res.writeHead(404); res.end(); return; }
@@ -372,6 +442,7 @@ attach(server, ws => {
 });
 
 console.log(`Art assets: ${ASSETS.scan()} images in ${ASSETS.DIR}`);
+if (LIB.isEmpty()) console.log(`First start: ${LIB.seedExamples()} example files copied into ./library (campaign, maps, heroes)`);
 load().then(() => {
 	server.listen(PORT, () => {
 		console.log(`D&D Tactics running on http://localhost:${PORT}`);

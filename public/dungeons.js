@@ -116,6 +116,7 @@
 				h("header", {class: "board__head"},
 					h("input", {class: "board__title", value: dg.name || "", title: "Dungeon name", on: {input: e => { dg.name = e.target.value; saveSoon(); }}}),
 					h("span", {id: "saved", class: "small muted"}),
+					h("button", {class: "btn btn--sm", title: "The link players open to join this campaign with their hero", on: {click: copyLink}}, "🔗 Player link"),
 					h("div", {id: "status", class: "status"}),
 					h("button", {class: "btn board__exit", title: "Back to the dungeons", on: {click: async () => { await loadAll(); renderList(); }}}, h("span", {class: "board__exit-ico"}, "⎋"), "Exit")),
 				h("div", {class: "board__body"},
@@ -242,6 +243,12 @@
 					: [h("span", null, "No maps yet: "), h("button", {class: "btn btn--primary", on: {click: mapManager}}, "Maps manager")]));
 	}
 
+	async function copyLink () {
+		const me = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
+		const base = /^(localhost|127\.|\[::1\])/.test(location.hostname) && me.lan?.length ? me.lan[0] : location.origin;
+		const link = `${base}/join/${dg.id}`;
+		try { await navigator.clipboard.writeText(link); toast(`Player link copied: ${link}`); } catch (e) { prompt("The link for the players:", link); }
+	}
 	async function play (i) {
 		const f = dg.fights[i];
 		if (!f.enemies.length && !confirm("This fight has no creatures. Play it anyway?")) return;

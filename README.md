@@ -135,6 +135,38 @@ Misty Step, summons, Stinking Cloud and Spirit Guardians stay visible while they
 - Select any token to change HP, toggle conditions, switch it between automatic and manual, hide it, assign it to a player or remove it.
 - *Reset* restarts the scenario (imported characters are kept).
 
+## Logging in: Dungeon Master or player
+
+The start page has two choices:
+- **Login as DM** — the first time, the password you type becomes the DM password of this server (kept as a hash in
+  `library/dm.json`; or set it with the `DM_PASSWORD` environment variable). It opens the **DM home**: campaigns, characters,
+  maps and quick battles. Only the DM can change maps and campaigns, start games and delete characters. *Change DM password*
+  and *Log out* are in the menu at the top right.
+- **Join a campaign** — players paste the link of a campaign (`http://<dm-computer>:3000/join/<id>`, *Copy player link* on the
+  DM home, on the board and in the game; it uses the computer's network address when the DM is on `localhost`). On the
+  campaign page they write their name and pick their hero: one of the campaign's party, one they made before, a `.json` of the
+  5etools Characters builder, or a new one made in the builder; they can also upload its top-down token. They enter the fight
+  the DM is running, or wait for it and go in by themselves when it starts; when the DM moves on to another fight, they follow.
+  Quick battles still use a game code (*Join with a game code*).
+
+## Examples
+
+The first time the server starts with an empty `library/`, it copies in the examples of `examples/` (also later with
+*Restore the examples* in the DM menu, which puts back the example files you changed and leaves the rest alone):
+
+| What | Files | What it shows |
+|---|---|---|
+| **Campaign** "Example — Shadows over Millbrook" | `examples/dungeons/ex-campaign.json` | 3 fights in order, the party, the NPC folder, difficulty per fight |
+| **Fights** | inside the campaign (`fights`) | 1 *The cave mouth* (medium), 2 *Ambush on the road* (hard, with a neutral NPC), 3 *The Bone Priest* (hard, rest before) |
+| **NPCs** | inside the campaign (`npcs`) | Grik the Boss (Goblin Boss), Captain Vex (Bandit Captain), The Bone Priest (Cult Fanatic), Old Hask (Commoner, neutral) |
+| **Maps** | `examples/maps/ex-map-*.json` | a dark goblin cave (water, rubble, stairs), a lit forest road (trees, brush, a stream with a wooden bridge), a dark ruined chapel (wooden floor, pews, doors, side rooms) |
+| **Characters** (level 3, 5etools Characters format) | `examples/characters/ex-pc-*.json` | Thorin Ashbeard (Dwarf Paladin, Devotion), Lyra Swiftarrow (Wood Elf Ranger, Hunter), Mordai Vex (Tiefling Warlock, Fiend, Pact of the Tome), Wren Tumblefoot (Gnome Bard, Lore) |
+
+They are made by `node tools/make-examples.js`, which also checks that every creature stands on a free square: change it
+to make your own starting set. In a map, each row of `tiles` is a line of squares:
+`.` floor, `,` dirt, `=` wooden floor, `#` wall, `D` door, `~` shallow water, `W` deep water, `r` rubble, `x` brush,
+`s` stairs, `T` tree, `p` pillar/boulder, `c` crate/coffin/low wall; `partySpawns` are the squares where the heroes start.
+
 ## The DM's tools: Maps, Characters, Dungeons
 
 The pages at the top of the tools (`/maps.html`, `/characters.html`, `/dungeons.html`, also linked from the start page)
@@ -193,6 +225,8 @@ lib/data.js          5etools data loader with cache
 lib/cs5e/            rules libraries of the 5etools Characters extension
 lib/ws.js            minimal WebSocket implementation
 lib/library.js       the DM's library: maps, dungeons, characters (./library)
+lib/auth.js          DM password and login sessions
+public/home.css      start page, DM home (dm.html / dm.js), campaign page for players (join.html / join.js)
 public/              browser client (canvas top-down map); maprender.js draws maps for the game and the editors
 public/maps.*        map editor          public/dungeons.*   dungeon board, managers, fight manager
 lib/dungeon.js       the party's status saved in a dungeon, rests on the board

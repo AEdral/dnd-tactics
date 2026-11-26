@@ -1,0 +1,154 @@
+/* DM home: the campaigns (dungeons) with the link players use to join, the characters, the maps, quick battles. */
+(function () {
+	const {h, $, fill, uid, api, toast, pickFile} = UI;
+	let me = {lan: []}; let dungeons = []; let chars = []; let maps = []; let scenarios = [];
+
+	/** the address players should use: this page's, or the computer's network address when the DM is on "localhost" */
+	const base = () => /^(localhost|127\.|\[::1\])/.test(location.hostname) && me.lan?.length ? me.lan[0] : location.origin;
+	const joinLink = d => `${base()}/join/${d.id}`;
+	const copy = async (text, what = "Link") => {
+		try { await navigator.clipboard.writeText(text); toast(`${what} copied`); }
+		catch (e) { prompt("Copy this:", text); }
+	};
+	const av = c => c?.token || c?.portrait ? h("img", {src: c.token || c.portrait, alt: ""}) : h("div", {class: "ph"}, (c?.name || "?")[0]);
+
+	async function load () {
+		[me, dungeons, chars, maps, scenarios] = await Promise.all([
+			fetch("/api/me").then(r => r.json()), api.list("dungeons"), api.list("characters"), api.list("maps"), fetch("/api/scenarios").then(r => r.json())]);
+		render();
+	}
+
+	function render () {
+		fill($("#main"),
+			h("div", {class: "landing__head", style: {textAlign: "left", marginBottom: "0"}},
+				h("h1", {style: {color: "var(--text)", fontSize: "30px", margin: "6px 0 2px"}}, "Welcome back, Dungeon Master"),
+				h("p", {class: "muted", style: {margin: 0}}, "Build a campaign (a series of fights), share its link with your players, and play.")),
+
+			h("section", {class: "sect", id: "campaigns"},
+				h("div", {class: "sect__head"}, h("div", null, h("h2", null, "Campaigns"), h("p", null, "Each campaign has its own link: players open it to join with their hero.")),
+					h("button", {class: "bigbtn bigbtn--sm", on: {click: newCampaign}}, "+ New campaign")),
+				h("div", {class: "grid"},
+					dungeons.map(d => {
+						const party = (d.party || []).map(id => chars.find(c => c.id === id)).filter(Boolean);
+						const live = d.activeRoom && d.activeAt && Date.now() - d.activeAt < 12 * 3600e3;
+						return h("div", {class: "tile"},
+							h("div", {style: {display: "flex", gap: "8px", alignItems: "center"}}, h("h3", {class: "tile__title", style: {flex: 1}}, d.name || "Untitled"), d.id.startsWith("ex-") ? h("span", {class: "badge"}, "example") : null, live ? h("span", {class: "badge badge--live", title: `Game ${d.activeRoom}`}, "live") : null),
+							h("div", {class: "tile__sub"}, `${(d.fights || []).length} fights · ${party.length} heroes · ${(d.npcs || []).length} NPCs`),
+							d.description ? h("div", {class: "tile__sub"}, d.description) : null,
+							h("div", {class: "party"}, party.length ? party.map(c => {
+								const s = d.status?.[c.id]; const pct = s ? Math.max(0, s.hp) / s.maxHp : 1;
+								return h("span", {class: "hero", title: s ? `${s.hp}/${s.maxHp} HP` : "fresh"}, av(c), c.name, h("span", {class: "hpbar"}, h("span", {style: {width: `${pct * 100}%`, background: s?.dead ? "#555" : pct > .5 ? "#4caf50" : pct > .25 ? "#d7a548" : "#c0392b"}})));
+							}) : h("span", {class: "note"}, "No heroes yet: players join with the link, or add them on the board.")),
+							h("div", {class: "linkbox"}, h("code", null, joinLink(d)), h("button", {class: "bigbtn bigbtn--sm bigbtn--blue", on: {click: () => copy(joinLink(d), "Player link")}}, "Copy player link")),
+							h("div", {class: "tile__actions"},
+								h("a", {class: "bigbtn bigbtn--sm", href: `/dungeons.html?dungeon=${encodeURIComponent(d.id)}`}, "Open board"),
+								live ? h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", on: {click: () => resume(d)}}, "Back to the fight") : null,
+								h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", title: "Delete", on: {click: async () => { if (!confirm(`Delete the campaign “${d.name}”? Characters and maps stay.`)) return; await api.del("dungeons", d.id); load(); }}}, "Delete")));
+					}),
+					h("div", {class: "tile tile--new", on: {click: newCampaign}}, h("b", null, "+"), "New campaign"))),
+
+			h("section", {class: "sect", id: "characters"},
+				h("div", {class: "sect__head"}, h("div", null, h("h2", null, "Characters"), h("p", null, "Made with the 5etools Characters builder, each with its top-down token.")),
+					h("a", {class: "bigbtn bigbtn--sm", href: "/characters.html?new=1&back=/dm.html"}, "+ Create"),
+					h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", style: {marginLeft: 0}, on: {click: importChar}}, "Import .json")),
+				h("div", {class: "grid grid--sm"},
+					chars.map(c => h("div", {class: "tile"},
+						h("div", {class: "chartile__top"}, av(c), h("div", {class: "chartile__txt"}, h("b", null, c.name || "Unnamed"), h("span", {class: "tile__sub"}, (c.classes || []).map(x => `${x.name} ${x.level}`).join(" / ") || "no class yet"))),
+						h("div", {class: "tile__actions"},
+							h("a", {class: "bigbtn bigbtn--sm bigbtn--ghost", href: `/characters.html?edit=${encodeURIComponent(c.id)}&back=/dm.html`}, "Edit"),
+							h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", title: "Top-down token for the battle map", on: {click: () => tokenFor(c)}}, c.token ? "Token ✓" : "Token…"),
+							h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", title: "Delete", on: {click: async () => { if (!confirm(`Delete ${c.name}?`)) return; await api.del("characters", c.id); load(); }}}, "✕")))),
+					!chars.length ? h("div", {class: "tile tile--new", on: {click: () => { location.href = "/characters.html?new=1&back=/dm.html"; }}}, h("b", null, "+"), "Create the first character") : null)),
+
+			h("section", {class: "sect", id: "maps"},
+				h("div", {class: "sect__head"}, h("div", null, h("h2", null, "Maps"), h("p", null, "Battle maps drawn square by square, used by the fights of the campaigns.")),
+					h("a", {class: "bigbtn bigbtn--sm", href: "/maps.html?new=1&back=/dm.html"}, "+ Draw a map")),
+				h("div", {class: "grid grid--sm"},
+					maps.map(m => {
+						const cv = h("canvas", {class: "tile__thumb", width: 320, height: 200});
+						thumb(cv, m);
+						return h("div", {class: "tile"}, cv, h("b", null, m.name || "Untitled"), h("span", {class: "tile__sub"}, `${m.w}×${m.h} · ${m.theme === "crypt" ? "dungeon" : "outdoor"} · ${m.light === "dark" ? "dark" : "lit"}`),
+							h("div", {class: "tile__actions"},
+								h("a", {class: "bigbtn bigbtn--sm bigbtn--ghost", href: `/maps.html?map=${encodeURIComponent(m.id)}&back=/dm.html`}, "Edit"),
+								h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", on: {click: async () => { await api.put("maps", {...JSON.parse(JSON.stringify(m)), id: uid(), name: `${m.name} (copy)`}); load(); }}}, "Duplicate"),
+								h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", on: {click: async () => { if (!confirm(`Delete “${m.name}”?`)) return; await api.del("maps", m.id); load(); }}}, "✕")));
+					}),
+					!maps.length ? h("a", {class: "tile tile--new", href: "/maps.html?new=1&back=/dm.html", style: {textDecoration: "none"}}, h("b", null, "+"), "Draw the first map") : null)),
+
+			h("section", {class: "sect", id: "quick"},
+				h("div", {class: "sect__head"}, h("div", null, h("h2", null, "Quick battle"), h("p", null, "A ready-made fight with pre-generated heroes, outside any campaign; players join with its game code."))),
+				h("div", {class: "grid"}, scenarios.map(sc => h("div", {class: "tile"},
+					h("h3", {class: "tile__title"}, sc.name), h("div", {class: "tile__sub"}, `Level ${sc.level}`), h("div", {class: "tile__sub"}, sc.description || ""),
+					h("div", {class: "tile__actions"}, h("button", {class: "bigbtn bigbtn--sm", on: {click: () => quick(sc.id)}}, "▶ Play")))))));
+	}
+
+	async function thumb (cv, m) {
+		const layer = DTMap.build(m, {theme: m.theme, propImgs: await DTMap.loadProps(m), grid: false});
+		const g = cv.getContext("2d"); g.fillStyle = "#0d0b09"; g.fillRect(0, 0, cv.width, cv.height);
+		const s = Math.min(cv.width / m.w, cv.height / m.h); g.drawImage(layer, (cv.width - m.w * s) / 2, (cv.height - m.h * s) / 2, m.w * s, m.h * s);
+	}
+	function dialog (title, body, okText, onOk) {
+		const box = h("div", {class: "dlg", on: {click: e => { if (e.target === box) box.remove(); }}},
+			h("form", {class: "dlg__box", on: {submit: async e => { e.preventDefault(); const r = await onOk(); if (r !== false) box.remove(); }}},
+				h("h3", null, title), body,
+				h("div", {class: "tile__actions"}, h("button", {class: "bigbtn", type: "submit"}, okText), h("button", {class: "bigbtn bigbtn--ghost", type: "button", on: {click: () => box.remove()}}, "Cancel"))));
+		$("#dlg").append(box); box.querySelector("input")?.focus();
+	}
+	function newCampaign () {
+		const name = h("input", {placeholder: "e.g. The Sunken Keep"}); const desc = h("input", {placeholder: "One line for the players (optional)"});
+		dialog("New campaign", [h("label", {class: "field"}, "Name", name), h("label", {class: "field"}, "Description", desc)], "Create", async () => {
+			const d = {id: uid(), name: name.value.trim() || "New campaign", description: desc.value.trim(), party: [], fights: [], npcs: []};
+			await api.put("dungeons", d); location.href = `/dungeons.html?dungeon=${encodeURIComponent(d.id)}`;
+		});
+	}
+	async function resume (d) {
+		const key = (() => { try { return localStorage.getItem(`dm:${d.activeRoom}`) || JSON.parse(localStorage.getItem(`dndt:dm:${d.activeRoom}`) || "null"); } catch (e) { return null; } })();
+		if (key) location.href = `/?room=${d.activeRoom}&dm=${encodeURIComponent(key)}`;
+		else location.href = `/dungeons.html?dungeon=${encodeURIComponent(d.id)}`;
+	}
+	async function quick (id) {
+		const r = await fetch("/api/rooms", {method: "POST", body: JSON.stringify({scenario: id})});
+		if (!r.ok) { toast(await r.text()); return; }
+		const j = await r.json();
+		try { localStorage.setItem(`dndt:dm:${j.code}`, JSON.stringify(j.dmKey)); } catch (e) { /* private mode */ }
+		location.href = `/?room=${j.code}&dm=${j.dmKey}`;
+	}
+	async function importChar () {
+		const f = await pickFile("application/json,.json"); if (!f) return;
+		try {
+			const c = JSON.parse(await f.text()); if (!c || typeof c !== "object" || !c.classes) throw new Error("Not a character of the 5etools Characters builder");
+			c.id = c.id && /^[A-Za-z0-9_-]{1,64}$/.test(c.id) ? c.id : uid();
+			await api.put("characters", c); toast(`${c.name} imported`); load();
+		} catch (e) { toast(e.message); }
+	}
+	async function tokenFor (c) {
+		const f = await pickFile("image/png,image/webp,image/jpeg"); if (!f) return;
+		try { c.token = await api.image(f, c.name || "pc", 512); await api.put("characters", c); toast("Token saved"); load(); } catch (e) { toast(e.message); }
+	}
+
+	// account menu
+	$("#meBtn").onclick = e => { e.stopPropagation(); $("#meMenu").classList.toggle("hidden"); };
+	document.addEventListener("click", () => $("#meMenu").classList.add("hidden"));
+	$("#exBtn").onclick = async () => {
+		if (!confirm("Copy the examples (campaign “Shadows over Millbrook”, its 3 maps, 4 heroes and NPCs) into your library? Examples you changed go back to how they were; everything else stays.")) return;
+		const r = await fetch("/api/examples", {method: "POST"}).then(x => x.json());
+		toast(`${r.copied} example files restored`); load();
+	};
+	$("#outBtn").onclick = async () => { await fetch("/api/dm/logout", {method: "POST"}); location.href = "/"; };
+	$("#pwBtn").onclick = () => {
+		const pw = h("input", {type: "password", autocomplete: "new-password"}); const pw2 = h("input", {type: "password", autocomplete: "new-password"});
+		dialog("Change DM password", [h("label", {class: "field"}, "New password", pw), h("label", {class: "field"}, "Again", pw2)], "Change", async () => {
+			if (pw.value !== pw2.value) { toast("The two passwords are different"); return false; }
+			const r = await fetch("/api/dm/password", {method: "POST", body: JSON.stringify({password: pw.value})});
+			if (!r.ok) { toast((await r.json()).error); return false; }
+			toast("Password changed");
+		});
+	};
+	// highlight the section in view
+	document.querySelector(".home").addEventListener("scroll", () => {
+		let cur = "campaigns";
+		for (const id of ["campaigns", "characters", "maps", "quick"]) { const el = document.getElementById(id); if (el && el.getBoundingClientRect().top < 140) cur = id; }
+		document.querySelectorAll(".topbar__nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === `#${cur}`));
+	});
+	load();
+})();
