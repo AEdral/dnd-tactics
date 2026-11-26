@@ -5,7 +5,7 @@
 
 	/** the address players should use: this page's, or the computer's network address when the DM is on "localhost" */
 	const base = () => /^(localhost|127\.|\[::1\])/.test(location.hostname) && me.lan?.length ? me.lan[0] : location.origin;
-	const joinLink = d => `${base()}/join/${d.id}`;
+	const joinLink = d => `${base()}/join/${d.id}/${d.invite || ""}`;
 	const copy = async (text, what = "Link") => {
 		try { await navigator.clipboard.writeText(text); toast(`${what} copied`); }
 		catch (e) { prompt("Copy this:", text); }
@@ -15,13 +15,14 @@
 	async function load () {
 		[me, dungeons, chars, maps, scenarios] = await Promise.all([
 			fetch("/api/me").then(r => r.json()), api.list("dungeons"), api.list("characters"), api.list("maps"), fetch("/api/scenarios").then(r => r.json())]);
+		$("#meBtn").textContent = `🛡 ${me.user || "Dungeon Master"} ▾`;
 		render();
 	}
 
 	function render () {
 		fill($("#main"),
 			h("div", {class: "landing__head", style: {textAlign: "left", marginBottom: "0"}},
-				h("h1", {style: {color: "var(--text)", fontSize: "30px", margin: "6px 0 2px"}}, "Welcome back, Dungeon Master"),
+				h("h1", {style: {color: "var(--text)", fontSize: "30px", margin: "6px 0 2px"}}, `Welcome back, ${me.user || "Dungeon Master"}`),
 				h("p", {class: "muted", style: {margin: 0}}, "Build a campaign (a series of fights), share its link with your players, and play.")),
 
 			h("section", {class: "sect", id: "campaigns"},
@@ -39,7 +40,9 @@
 								const s = d.status?.[c.id]; const pct = s ? Math.max(0, s.hp) / s.maxHp : 1;
 								return h("span", {class: "hero", title: s ? `${s.hp}/${s.maxHp} HP` : "fresh"}, av(c), c.name, h("span", {class: "hpbar"}, h("span", {style: {width: `${pct * 100}%`, background: s?.dead ? "#555" : pct > .5 ? "#4caf50" : pct > .25 ? "#d7a548" : "#c0392b"}})));
 							}) : h("span", {class: "note"}, "No heroes yet: players join with the link, or add them on the board.")),
-							h("div", {class: "linkbox"}, h("code", null, joinLink(d)), h("button", {class: "bigbtn bigbtn--sm bigbtn--blue", on: {click: () => copy(joinLink(d), "Player link")}}, "Copy player link")),
+							h("div", {class: "linkbox"}, h("code", null, joinLink(d)),
+								h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", title: "Make a new link: the old one stops working and the players in the game are sent out", on: {click: () => newLink(d)}}, "↻"),
+								h("button", {class: "bigbtn bigbtn--sm bigbtn--blue", on: {click: () => copy(joinLink(d), "Player link")}}, "Copy")),
 							h("div", {class: "tile__actions"},
 								h("a", {class: "bigbtn bigbtn--sm", href: `/dungeons.html?dungeon=${encodeURIComponent(d.id)}`}, "Open board"),
 								live ? h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", on: {click: () => resume(d)}}, "Back to the fight") : null,
@@ -101,6 +104,15 @@
 			await api.put("dungeons", d); location.href = `/dungeons.html?dungeon=${encodeURIComponent(d.id)}`;
 		});
 	}
+	/** a new invite link: whoever had the old one (and is in the game now) is out, and comes back only with the new one */
+	async function newLink (d) {
+		if (!confirm(`Make a new player link for “${d.name}”?\n\nThe old link stops working and every player now in the game is sent out. Send the new link only to the players you want back.`)) return;
+		const r = await fetch(`/api/campaign/${encodeURIComponent(d.id)}/invite`, {method: "POST"});
+		const j = await r.json().catch(() => ({}));
+		if (!r.ok) { toast(j.error || "Could not make a new link"); return; }
+		d.invite = j.invite; render();
+		await copy(joinLink(d), j.kicked ? `New link (${j.kicked} player${j.kicked > 1 ? "s" : ""} sent out)` : "New link");
+	}
 	async function resume (d) {
 		const key = (() => { try { return localStorage.getItem(`dm:${d.activeRoom}`) || JSON.parse(localStorage.getItem(`dndt:dm:${d.activeRoom}`) || "null"); } catch (e) { return null; } })();
 		if (key) location.href = `/?room=${d.activeRoom}&dm=${encodeURIComponent(key)}`;
@@ -136,12 +148,13 @@
 	};
 	$("#outBtn").onclick = async () => { await fetch("/api/dm/logout", {method: "POST"}); location.href = "/"; };
 	$("#pwBtn").onclick = () => {
+		const old = h("input", {type: "password", autocomplete: "current-password"});
 		const pw = h("input", {type: "password", autocomplete: "new-password"}); const pw2 = h("input", {type: "password", autocomplete: "new-password"});
-		dialog("Change DM password", [h("label", {class: "field"}, "New password", pw), h("label", {class: "field"}, "Again", pw2)], "Change", async () => {
-			if (pw.value !== pw2.value) { toast("The two passwords are different"); return false; }
-			const r = await fetch("/api/dm/password", {method: "POST", body: JSON.stringify({password: pw.value})});
+		dialog("Change your password", [h("label", {class: "field"}, "Current password", old), h("label", {class: "field"}, "New password (at least 6 characters)", pw), h("label", {class: "field"}, "New password again", pw2)], "Change", async () => {
+			if (pw.value !== pw2.value) { toast("The two new passwords are different"); return false; }
+			const r = await fetch("/api/dm/password", {method: "POST", body: JSON.stringify({old: old.value, password: pw.value})});
 			if (!r.ok) { toast((await r.json()).error); return false; }
-			toast("Password changed");
+			toast("Password changed (your other devices are logged out)");
 		});
 	};
 	// highlight the section in view

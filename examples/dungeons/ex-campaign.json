@@ -53,6 +53,7 @@
  "fights": [
   {
    "id": "ex-fight-1",
+   "level": 1,
    "name": "The cave mouth",
    "mapId": "ex-map-cave",
    "light": "map",
@@ -92,6 +93,7 @@
   },
   {
    "id": "ex-fight-2",
+   "level": 2,
    "name": "Ambush on the road",
    "mapId": "ex-map-road",
    "light": "map",
@@ -139,7 +141,47 @@
    ]
   },
   {
+   "id": "ex-fight-2b",
+   "level": 2,
+   "name": "Wolves in the woods",
+   "mapId": "ex-map-road",
+   "light": "map",
+   "description": "The shortcut through the woods: a dire wolf and its pack (medium: 700 XP).",
+   "enemies": [
+    {
+     "monster": "Dire Wolf",
+     "source": "MM",
+     "size": "L",
+     "x": 20,
+     "y": 12,
+     "side": "enemy"
+    },
+    {
+     "monster": "Wolf",
+     "source": "MM",
+     "x": 17,
+     "y": 9,
+     "side": "enemy"
+    },
+    {
+     "monster": "Wolf",
+     "source": "MM",
+     "x": 24,
+     "y": 8,
+     "side": "enemy"
+    },
+    {
+     "monster": "Wolf",
+     "source": "MM",
+     "x": 15,
+     "y": 13,
+     "side": "enemy"
+    }
+   ]
+  },
+  {
    "id": "ex-fight-3",
+   "level": 3,
    "name": "The Bone Priest",
    "mapId": "ex-map-chapel",
    "light": "map",
@@ -186,5 +228,12 @@
   }
  ],
  "status": {},
- "updatedAt": 1795651200000
+ "done": [],
+ "updatedAt": 1795651200000,
+ "levels": 3,
+ "levelNames": {
+  "1": "The goblin cave",
+  "2": "Two ways to the chapel",
+  "3": "The haunted chapel"
+ }
 }

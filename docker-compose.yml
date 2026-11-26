@@ -1,0 +1,13 @@
+services:
+  dnd-tactics:
+    build: .
+    container_name: dnd-tactics
+    ports:
+      - "3080:80"
+    volumes:
+      # accounts, campaigns, maps, characters, saved games, 5etools cache; put the art pack in ./data/assets
+      - ./data:/data
+    environment:
+      PORT: "80"
+      # DM_SIGNUP: "off"     # no new DM accounts once yours exists
+    restart: unless-stopped

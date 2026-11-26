@@ -2,7 +2,11 @@
  * 5etools Characters builder, or a new one made in the builder) and enters the fight the DM is running, or waits for it. */
 (function () {
 	const {h, $, fill, uid, api, toast, pickFile} = UI;
-	const id = location.pathname.split("/").filter(Boolean)[1] || new URLSearchParams(location.search).get("c");
+	const [, id0, key0] = location.pathname.split("/").filter(Boolean);
+	const id = id0 || new URLSearchParams(location.search).get("c");
+	// the invite key: the end of the link (a new link from the DM makes the old key useless)
+	const key = key0 || new URLSearchParams(location.search).get("k") || "";
+	const capi = (extra = "") => `/api/campaign/${encodeURIComponent(id)}${extra}?k=${encodeURIComponent(key)}`;
 	const store = {
 		get: k => { try { return JSON.parse(localStorage.getItem(`dndt:${k}`)); } catch (e) { return null; } },
 		set: (k, v) => { try { localStorage.setItem(`dndt:${k}`, JSON.stringify(v)); } catch (e) { /* private mode */ } },
@@ -14,9 +18,11 @@
 	const av = c => c?.token ? h("img", {src: c.token, alt: ""}) : h("div", {class: "ph"}, (c?.name || "?")[0]);
 
 	async function load () {
-		const r = await fetch(`/api/campaign/${encodeURIComponent(id)}`);
+		const r = await fetch(capi());
 		if (!r.ok) {
-			fill($("#main"), h("div", {class: "camp"}, h("h1", null, "Campaign not found"), h("p", {class: "muted"}, (await r.json().catch(() => ({}))).error || "Check the link with your DM."), h("a", {class: "bigbtn", href: "/"}, "← Home")));
+			const j = await r.json().catch(() => ({}));
+			fill($("#main"), h("div", {class: "camp"}, h("h1", null, j.expired ? "This link doesn't work any more" : "Campaign not found"),
+				h("p", {class: "muted"}, j.error || "Check the link with your DM."), h("a", {class: "bigbtn", href: "/", style: {alignSelf: "flex-start"}}, "← Home")));
 			return;
 		}
 		camp = await r.json();
@@ -93,8 +99,8 @@
 	}
 	async function go () {
 		store.set("name", name.trim());
-		store.set(`campaign:${id}`, {charId: pick, name: name.trim()});
-		const r = await fetch(`/api/campaign/${encodeURIComponent(id)}/join`, {method: "POST", body: JSON.stringify({charId: pick})});
+		store.set(`campaign:${id}`, {charId: pick, name: name.trim(), key});
+		const r = await fetch(capi("/join"), {method: "POST", body: JSON.stringify({charId: pick})});
 		if (!r.ok) { toast((await r.json().catch(() => ({}))).error || "Could not join"); return; }
 		const j = await r.json();
 		if (j.room) { location.href = `/?room=${j.room}&campaign=${encodeURIComponent(id)}`; return; }
@@ -103,7 +109,9 @@
 			h("div", null, h("b", null, "You're in the party!"), h("div", {class: "note"}, "Waiting for the DM to start a fight: this page opens it as soon as it begins."))));
 		clearInterval(waitT);
 		waitT = setInterval(async () => {
-			const c = await fetch(`/api/campaign/${encodeURIComponent(id)}`).then(x => x.json()).catch(() => null);
+			const x = await fetch(capi()).catch(() => null);
+			if (x && x.status === 403) { clearInterval(waitT); load(); return; }
+			const c = x && await x.json().catch(() => null);
 			if (c?.room) { clearInterval(waitT); location.href = `/?room=${c.room}&campaign=${encodeURIComponent(id)}`; }
 		}, 3000);
 	}

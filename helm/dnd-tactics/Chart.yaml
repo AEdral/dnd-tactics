@@ -1,0 +1,6 @@
+apiVersion: v2
+name: dnd-tactics
+description: D&D Tactics - turn-based D&D 5e (2014) battles in the browser, with DM and players online
+type: application
+version: 0.1.0          # CI sets it from the tag (without v)
+appVersion: "0.1.0"     # CI sets it to the tag

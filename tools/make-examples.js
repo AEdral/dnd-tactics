@@ -140,13 +140,16 @@ const NPCS = [
 const SZ = {T: 1, S: 1, M: 1, L: 2, H: 3, G: 4};
 // difficulty for 4 heroes of level 3 (DMG 2014: medium 600 XP, hard 900, deadly 1600, adjusted for the number of monsters)
 const FIGHTS = [
-	{id: "ex-fight-1", name: "The cave mouth", mapId: "ex-map-cave", light: "map", description: "Goblins and their wolf guard the way in (medium: 700 XP).", enemies: [
+	{id: "ex-fight-1", level: 1, name: "The cave mouth", mapId: "ex-map-cave", light: "map", description: "Goblins and their wolf guard the way in (medium: 700 XP).", enemies: [
 		{npc: "ex-npc-grik", x: 23, y: 11}, {monster: "Goblin", source: "MM", x: 20, y: 9}, {monster: "Goblin", source: "MM", x: 19, y: 13},
 		{monster: "Wolf", source: "MM", x: 17, y: 7}]},
-	{id: "ex-fight-2", name: "Ambush on the road", mapId: "ex-map-road", light: "map", description: "Captain Vex's bandits wait at the bridge (hard: 1050 XP); old Hask hides nearby.", enemies: [
+	{id: "ex-fight-2", level: 2, name: "Ambush on the road", mapId: "ex-map-road", light: "map", description: "Captain Vex's bandits wait at the bridge (hard: 1050 XP); old Hask hides nearby.", enemies: [
 		{npc: "ex-npc-vex", x: 24, y: 7}, {monster: "Bandit", source: "MM", x: 22, y: 5}, {monster: "Bandit", source: "MM", x: 22, y: 9}, {monster: "Bandit", source: "MM", x: 26, y: 6},
 		{npc: "ex-npc-hermit", x: 12, y: 9, side: "neutral"}]},
-	{id: "ex-fight-3", name: "The Bone Priest", mapId: "ex-map-chapel", light: "map", description: "The dead rise in the old chapel (hard: 1300 XP). Take a short rest before.", enemies: [
+	// level 2 has two ways to the chapel: the road (the bandits) or the woods (the wolves); play one, or both
+	{id: "ex-fight-2b", level: 2, name: "Wolves in the woods", mapId: "ex-map-road", light: "map", description: "The shortcut through the woods: a dire wolf and its pack (medium: 700 XP).", enemies: [
+		{monster: "Dire Wolf", source: "MM", size: "L", x: 20, y: 12}, {monster: "Wolf", source: "MM", x: 17, y: 9}, {monster: "Wolf", source: "MM", x: 24, y: 9}, {monster: "Wolf", source: "MM", x: 15, y: 13}]},
+	{id: "ex-fight-3", level: 3, name: "The Bone Priest", mapId: "ex-map-chapel", light: "map", description: "The dead rise in the old chapel (hard: 1300 XP). Take a short rest before.", enemies: [
 		{npc: "ex-npc-priest", x: 11, y: 3}, {monster: "Skeleton", source: "MM", x: 8, y: 4}, {monster: "Skeleton", source: "MM", x: 15, y: 4},
 		{monster: "Zombie", source: "MM", x: 9, y: 7}, {monster: "Zombie", source: "MM", x: 14, y: 7}]},
 ];
@@ -188,7 +191,8 @@ function check (m, f) {
 	}
 	for (const f of FIGHTS) check(MAPS.find(m => m.id === f.mapId), f);
 	const dg = {id: "ex-campaign", name: "Example — Shadows over Millbrook", description: "A short adventure for 4 heroes of level 3: a goblin cave, an ambush on the road, a haunted chapel.",
-		party: heroes.map(c => c.id), npcs: NPCS, fights: FIGHTS, status: {}, updatedAt: t};
+		party: heroes.map(c => c.id), npcs: NPCS, fights: FIGHTS, status: {}, done: [], updatedAt: t,
+		levels: 3, levelNames: {1: "The goblin cave", 2: "Two ways to the chapel", 3: "The haunted chapel"}};
 	fs.writeFileSync(path.join(OUT, "dungeons", `${dg.id}.json`), JSON.stringify(dg, null, 1));
 	console.log("examples written to", OUT);
 })().catch(e => { console.error(e); process.exit(1); });

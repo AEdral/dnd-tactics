@@ -117,11 +117,12 @@
 					h("input", {class: "board__title", value: dg.name || "", title: "Dungeon name", on: {input: e => { dg.name = e.target.value; saveSoon(); }}}),
 					h("span", {id: "saved", class: "small muted"}),
 					h("button", {class: "btn btn--sm", title: "The link players open to join this campaign with their hero", on: {click: copyLink}}, "🔗 Player link"),
+					h("button", {class: "btn btn--sm", title: "A new player link: the old one stops working and the players in the game are sent out", on: {click: newLink}}, "↻ New link"),
 					h("div", {id: "status", class: "status"}),
 					h("button", {class: "btn board__exit", title: "Back to the dungeons", on: {click: async () => { await loadAll(); renderList(); }}}, h("span", {class: "board__exit-ico"}, "⎋"), "Exit")),
 				h("div", {class: "board__body"},
 					h("section", {class: "board__fights"},
-						h("div", {class: "board__h"}, h("h3", null, "Fights"), h("span", {class: "small muted"}, "Drag ⋮⋮ to change the order · ▷ plays a fight with the party as it is now")),
+						h("div", {class: "board__h"}, h("h3", null, "Fights"), h("span", {class: "small muted"}, "Levels from top to bottom · drag ⋮⋮ to move a fight, also to another level · ▷ plays it with the party as it is now")),
 						h("div", {id: "fights", class: "fights"})),
 					h("aside", {class: "board__npcs"},
 						h("div", {class: "board__h"}, h("h3", null, "📁 NPC folder"), h("button", {class: "btn btn--sm", on: {click: () => npcEditor(null)}}, "+ New")),
@@ -187,73 +188,144 @@
 
 	/* ---- fights ---- */
 
+	/* ---- fights, by level: the fights of a level can be played in any order (or only some of them), then the next level ---- */
+
+	/** every fight has a level (older dungeons: one fight per level, in their order); the fights stay sorted by level */
+	function normLevels () {
+		if (dg.fights.length && dg.fights.every(f => !f.level)) dg.fights.forEach((f, i) => { f.level = i + 1; });
+		for (const f of dg.fights) f.level = Math.max(1, Math.round(f.level || 1));
+		dg.fights.sort((x, y) => x.level - y.level); // stable: the order inside a level stays
+		dg.levels = Math.max(dg.levels || 1, ...dg.fights.map(f => f.level), 1);
+		dg.levelNames = dg.levelNames || {};
+		dg.done = dg.done || [];
+	}
+	/** the first level that still has fights not won: where the party is */
+	const currentLevel = () => { for (let l = 1; l <= dg.levels; l++) if (dg.fights.some(f => f.level === l && !dg.done.includes(f.id))) return l; return null; };
+	function addFight (level, mapId) {
+		const f = {id: uid(), name: `Fight ${dg.fights.length + 1}`, mapId, light: "map", level, enemies: []};
+		dg.fights.push(f); normLevels(); saveSoon();
+		fightManager(dg.fights.indexOf(f));
+	}
+
 	function renderFights () {
 		const box = $("#fights"); if (!box) return;
+		normLevels();
 		const party = dg.party.map(charOf).filter(Boolean);
-		let dragFrom = null; let grab = false;
-		window.addEventListener("mouseup", () => { grab = false; }, {once: true});
-		const cards = dg.fights.map((f, i) => {
-			const cv = h("canvas", {class: "fcard__prev", width: 260, height: 160});
+		const cur = currentLevel();
+		let drag = null; let grab = false;
+		const clearMarks = () => box.querySelectorAll(".fcard--over, .lane--over").forEach(x => x.classList.remove("fcard--over", "fcard--after", "lane--over"));
+		/** moves the dragged fight to a level, before another fight of it (or at its end) */
+		const moveTo = (level, before) => {
+			const f = dg.fights.find(x => x.id === drag); if (!f) return;
+			dg.fights.splice(dg.fights.indexOf(f), 1); f.level = level;
+			const j = before ? dg.fights.findIndex(x => x.id === before) : -1;
+			if (j >= 0) dg.fights.splice(j, 0, f); else dg.fights.push(f);
+			drag = null; normLevels(); saveSoon(); renderFights();
+		};
+
+		const card = f => {
+			const i = dg.fights.indexOf(f);
+			const done = dg.done.includes(f.id);
+			const cv = h("canvas", {class: "fcard__prev", width: 260, height: 150});
 			preview(cv, f);
 			const counts = {}; for (const e of f.enemies) { const n = e.npc ? npcOf(e.npc)?.name || e.monster : e.monster; counts[n] = (counts[n] || 0) + 1; }
-			const card = h("div", {class: "fcard", "data-i": i, draggable: "true"},
-				h("div", {class: "fcard__handle", title: "Drag to change the order", on: {mousedown: () => { grab = true; }}}, "⋮⋮"),
-				h("button", {class: "fcard__play", title: `Play fight ${i + 1}`, on: {click: () => play(i)}}, "▷"),
-				cv,
-				h("div", {class: "fcard__info"},
-					h("div", {class: "fcard__num"}, `Fight ${i + 1}`),
-					h("input", {class: "fcard__name", value: f.name || "", on: {input: e => { f.name = e.target.value; saveSoon(); }}}),
-					h("div", {class: "small muted"}, `🗺 ${mapOf(f)?.name || "missing map"} · ${(f.light || "map") === "map" ? (mapOf(f)?.light === "dark" ? "darkness" : "bright") : f.light === "dark" ? "darkness" : "bright"}`),
-					h("div", {class: "small"}, Object.keys(counts).length ? Object.entries(counts).map(([n, k]) => `${k > 1 ? `${k}× ` : ""}${n}`).join(", ") : h("span", {class: "muted"}, "no creatures yet")),
-					h("div", {class: "btnrow"},
-						h("button", {class: "btn btn--sm", on: {click: () => fightManager(i)}}, "Edit"),
-						h("button", {class: "btn btn--sm", on: {click: () => { const c = JSON.parse(JSON.stringify(f)); c.id = uid(); c.name = `${f.name || "Fight"} (copy)`; dg.fights.splice(i + 1, 0, c); saveSoon(); renderFights(); }}}, "Duplicate"),
-						h("button", {class: "btn btn--sm", on: {click: () => { if (confirm(`Delete “${f.name || `fight ${i + 1}`}”?`)) { dg.fights.splice(i, 1); saveSoon(); renderFights(); } }}}, "Delete"))),
+			const el = h("div", {class: `fcard ${done ? "fcard--done" : ""}`, draggable: "true"},
+				h("div", {class: "fcard__top"},
+					h("div", {class: "fcard__handle", title: "Drag to another place or level", on: {mousedown: () => { grab = true; }}}, "⋮⋮"),
+					h("input", {class: "fcard__name", value: f.name || "", title: "Name of the fight", on: {input: e => { f.name = e.target.value; saveSoon(); }}}),
+					h("button", {class: `fcard__done ${done ? "on" : ""}`, title: done ? "Won: click to mark it as not played" : "Mark as won (it is also marked by itself when the party wins it)", on: {click: () => {
+						dg.done = done ? dg.done.filter(x => x !== f.id) : [...dg.done, f.id]; saveSoon(); renderFights();
+					}}}, done ? "✓ won" : "✓")),
+				h("div", {class: "fcard__pic"}, cv, h("button", {class: "fcard__play", title: `Play “${f.name || "this fight"}”`, on: {click: () => play(i)}}, "▷")),
+				h("div", {class: "small muted"}, `🗺 ${mapOf(f)?.name || "missing map"} · ${(f.light || "map") === "map" ? (mapOf(f)?.light === "dark" ? "darkness" : "bright") : f.light === "dark" ? "darkness" : "bright"}`),
+				h("div", {class: "small fcard__foes"}, Object.keys(counts).length ? Object.entries(counts).map(([n, k]) => `${k > 1 ? `${k}× ` : ""}${n}`).join(", ") : h("span", {class: "muted"}, "no creatures yet")),
 				h("div", {class: "fcard__pgs"}, party.length ? party.map(c => {
 					const on = !f.party?.length || f.party.includes(c.id);
-					return h("button", {class: `pgchip ${on ? "pgchip--on" : ""}`, title: on ? "Takes part in this fight (click to leave out)" : "Left out of this fight (click to add)", on: {click: () => {
+					return h("button", {class: `pgchip ${on ? "pgchip--on" : ""}`, title: `${c.name}: ${on ? "takes part in this fight (click to leave out)" : "left out of this fight (click to add)"}`, on: {click: () => {
 						const all = party.map(x => x.id);
-						let cur = f.party?.length ? [...f.party] : [...all];
-						cur = on ? cur.filter(x => x !== c.id) : [...cur, c.id];
-						f.party = cur.length === all.length ? [] : cur;
-						if (!cur.length) { toast("At least one hero must take part"); return; }
+						let cur2 = f.party?.length ? [...f.party] : [...all];
+						cur2 = on ? cur2.filter(x => x !== c.id) : [...cur2, c.id];
+						if (!cur2.length) { toast("At least one hero must take part"); return; }
+						f.party = cur2.length === all.length ? [] : cur2;
 						saveSoon(); renderFights();
-					}}}, avatar(c, 22), h("span", null, c.name));
-				}) : h("span", {class: "small muted"}, "no party")));
-			card.addEventListener("dragstart", e => { if (!grab) { e.preventDefault(); return; } dragFrom = i; card.classList.add("fcard--drag"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); });
-			card.addEventListener("dragend", () => { grab = false; card.classList.remove("fcard--drag"); box.querySelectorAll(".fcard--over").forEach(x => x.classList.remove("fcard--over", "fcard--after")); });
-			card.addEventListener("dragover", e => {
-				if (dragFrom == null) return; e.preventDefault();
-				const r = card.getBoundingClientRect(); const after = e.clientY > r.top + r.height / 2;
-				box.querySelectorAll(".fcard--over").forEach(x => x.classList.remove("fcard--over", "fcard--after"));
-				card.classList.add("fcard--over"); card.classList.toggle("fcard--after", after);
+					}}}, avatar(c, 20));
+				}) : h("span", {class: "small muted"}, "no party")),
+				h("div", {class: "btnrow"},
+					h("button", {class: "btn btn--sm", on: {click: () => fightManager(i)}}, "Edit"),
+					h("button", {class: "btn btn--sm", on: {click: () => { const c = JSON.parse(JSON.stringify(f)); c.id = uid(); c.name = `${f.name || "Fight"} (copy)`; dg.fights.splice(i + 1, 0, c); saveSoon(); renderFights(); }}}, "Duplicate"),
+					// on phones (no drag & drop): move the fight to another level
+					h("select", {class: "fcard__lvl", title: "Move to level", on: {change: e => { drag = f.id; moveTo(Number(e.target.value), null); }}},
+						Array.from({length: dg.levels}, (_, k) => h("option", {value: k + 1, selected: (f.level || 1) === k + 1}, `Level ${k + 1}`))),
+					h("button", {class: "btn btn--sm", on: {click: () => { if (confirm(`Delete “${f.name || "this fight"}”?`)) { dg.fights.splice(i, 1); dg.done = dg.done.filter(x => x !== f.id); saveSoon(); renderFights(); } }}}, "Delete")));
+			el.addEventListener("dragstart", e => { if (!grab) { e.preventDefault(); return; } drag = f.id; el.classList.add("fcard--drag"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", f.id); });
+			el.addEventListener("dragend", () => { grab = false; drag = null; el.classList.remove("fcard--drag"); clearMarks(); });
+			el.addEventListener("dragover", e => {
+				if (!drag) return; e.preventDefault(); e.stopPropagation();
+				const r = el.getBoundingClientRect(); const after = e.clientX > r.left + r.width / 2;
+				clearMarks(); el.classList.add("fcard--over"); el.classList.toggle("fcard--after", after);
 			});
-			card.addEventListener("drop", e => {
-				e.preventDefault(); if (dragFrom == null) return;
-				const r = card.getBoundingClientRect(); const after = e.clientY > r.top + r.height / 2;
-				let to = i + (after ? 1 : 0); const [moved] = dg.fights.splice(dragFrom, 1); if (dragFrom < to) to--;
-				dg.fights.splice(to, 0, moved); dragFrom = null; saveSoon(); renderFights();
+			el.addEventListener("drop", e => {
+				e.preventDefault(); e.stopPropagation(); if (!drag) return;
+				const r = el.getBoundingClientRect(); const after = e.clientX > r.left + r.width / 2;
+				const same = dg.fights.filter(x => x.level === f.level && x.id !== drag);
+				const next = after ? same[same.indexOf(f) + 1] : f;
+				moveTo(f.level, next?.id || null);
 			});
-			return card;
-		});
-		fill(box, cards,
-			h("div", {class: "fcard fcard--new"},
-				maps.length ? [h("span", null, "New fight on"), h("select", {id: "nfMap"}, maps.map(m => h("option", {value: m.id}, m.name))),
-					h("button", {class: "btn btn--primary", on: {click: () => { dg.fights.push({id: uid(), name: `Fight ${dg.fights.length + 1}`, mapId: $("#nfMap").value, light: "map", enemies: []}); saveSoon(); fightManager(dg.fights.length - 1); }}}, "+ Add fight")]
-					: [h("span", null, "No maps yet: "), h("button", {class: "btn btn--primary", on: {click: mapManager}}, "Maps manager")]));
+			return el;
+		};
+
+		const lanes = [];
+		for (let l = 1; l <= dg.levels; l++) {
+			const fs = dg.fights.filter(f => f.level === l);
+			const won = fs.filter(f => dg.done.includes(f.id)).length;
+			const lane = h("section", {class: `lane ${l === cur ? "lane--cur" : ""} ${fs.length && won === fs.length ? "lane--done" : ""}`},
+				h("div", {class: "lane__head"},
+					h("span", {class: "lane__num"}, `Level ${l}`),
+					h("input", {class: "lane__name", value: dg.levelNames[l] || "", placeholder: "name this level (optional)", on: {input: e => { dg.levelNames[l] = e.target.value; saveSoon(); }}}),
+					h("span", {class: "small muted"}, fs.length ? `${won}/${fs.length} won${l === cur ? " · the party is here" : ""}` : "empty"),
+					h("span", {style: {marginLeft: "auto", display: "flex", gap: "4px"}},
+						maps.length ? h("button", {class: "btn btn--sm", title: "A new fight on this level", on: {click: () => addFight(l, maps[0].id)}}, "+ Fight") : null,
+						dg.levels > 1 ? h("button", {class: "btn btn--sm", title: fs.length ? "Only an empty level can be removed" : "Remove this level", disabled: !!fs.length, on: {click: () => {
+							for (const f of dg.fights) if (f.level > l) f.level--;
+							const names = {}; for (const [k, v] of Object.entries(dg.levelNames)) { const n = Number(k); if (n < l) names[n] = v; else if (n > l) names[n - 1] = v; }
+							dg.levelNames = names; dg.levels--; saveSoon(); renderFights();
+						}}}, "✕") : null)),
+				h("div", {class: "lane__cards"}, fs.map(card),
+					!fs.length ? h("div", {class: "lane__empty"}, "Drop a fight here, or + Fight") : null));
+			lane.addEventListener("dragover", e => { if (!drag) return; e.preventDefault(); clearMarks(); lane.classList.add("lane--over"); });
+			lane.addEventListener("dragleave", e => { if (!lane.contains(e.relatedTarget)) lane.classList.remove("lane--over"); });
+			lane.addEventListener("drop", e => { e.preventDefault(); if (drag) moveTo(l, null); });
+			lanes.push(lane);
+			if (l < dg.levels) lanes.push(h("div", {class: "lane__arrow"}, "▼"));
+		}
+		fill(box, lanes,
+			h("div", {class: "lane lane--new"},
+				h("button", {class: "btn", on: {click: () => { dg.levels++; saveSoon(); renderFights(); }}}, "+ Add a level"),
+				h("span", {class: "small muted"}, "The fights of a level are alternatives or side paths: play them in any order, all or only some, then go on to the next level."),
+				!maps.length ? h("button", {class: "btn btn--primary", on: {click: mapManager}}, "Draw a map first") : null));
 	}
 
 	async function copyLink () {
 		const me = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
 		const base = /^(localhost|127\.|\[::1\])/.test(location.hostname) && me.lan?.length ? me.lan[0] : location.origin;
-		const link = `${base}/join/${dg.id}`;
+		const fresh = await api.get("dungeons", dg.id);     // the invite key may have been renewed on the DM home
+		const link = `${base}/join/${dg.id}/${fresh?.invite || dg.invite || ""}`;
 		try { await navigator.clipboard.writeText(link); toast(`Player link copied: ${link}`); } catch (e) { prompt("The link for the players:", link); }
+	}
+	async function newLink () {
+		if (!confirm("Make a new player link?\n\nThe old link stops working and every player now in the game is sent out. Send the new link only to the players you want back.")) return;
+		const r = await fetch(`/api/campaign/${encodeURIComponent(dg.id)}/invite`, {method: "POST"});
+		const j = await r.json().catch(() => ({}));
+		if (!r.ok) { toast(j.error || "Could not make a new link"); return; }
+		dg.invite = j.invite;
+		if (j.kicked) toast(`${j.kicked} player${j.kicked > 1 ? "s" : ""} sent out`);
+		await copyLink();
 	}
 	async function play (i) {
 		const f = dg.fights[i];
 		if (!f.enemies.length && !confirm("This fight has no creatures. Play it anyway?")) return;
-		if (saveT) { clearTimeout(saveT); await api.put("dungeons", dg); }
-		const r = await fetch("/api/rooms", {method: "POST", body: JSON.stringify({dungeon: dg.id, fight: i})});
+		clearTimeout(saveT); await api.put("dungeons", dg);
+		const r = await fetch("/api/rooms", {method: "POST", body: JSON.stringify({dungeon: dg.id, fight: f.id})});
 		if (!r.ok) { toast(await r.text()); return; }
 		const j = await r.json();
 		try { localStorage.setItem(`dm:${j.code}`, j.dmKey); } catch (e) { /* private mode */ }
@@ -420,6 +492,7 @@
 			if ((nx !== en.x || ny !== en.y) && free(m, nx, ny, sizeOf(en), fm.drag.i)) { en.x = nx; en.y = ny; fmDraw(); fm.moved = true; }
 		});
 		window.addEventListener("mouseup", () => { if (fm.drag && !fm.drag.pan && fm.moved) { saveSoon(); fm.moved = false; } fm.drag = null; });
+		DTTouch.attach(cv, {view: () => fm.view, redraw: () => fmDraw(), oneFinger: "mouse", minS: 5, maxS: 120});
 		cv.addEventListener("wheel", e => {
 			e.preventDefault(); const r = cv.getBoundingClientRect(); const mx = e.clientX - r.left; const my = e.clientY - r.top;
 			const ns = Math.max(5, Math.min(120, fm.view.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
@@ -459,11 +532,11 @@
 		const f = fmFight();
 		fill(list,
 			h("b", null, "Fights"),
-			dg.fights.map((x, i) => h("div", {class: `lrow ${i === fm.fi ? "lrow--on" : ""}`},
-				h("div", {class: "lrow__main", on: {click: () => { fm.fi = i; fm.sel = -1; fmRender(); fmLayer(); }}}, h("b", null, `${i + 1}. ${x.name || "Fight"}`), h("div", {class: "small muted"}, `${mapOf(x)?.name || "missing map"} · ${x.enemies.length}`)),
-				h("button", {class: "btn btn--sm", title: "Delete", on: {click: () => { if (!confirm(`Delete “${x.name || `fight ${i + 1}`}”?`)) return; dg.fights.splice(i, 1); fm.fi = Math.max(0, Math.min(fm.fi, dg.fights.length - 1)); saveSoon(); fmRender(); fmLayer(); }}}, "✕"))),
+			dg.fights.map((x, i) => [i === 0 || dg.fights[i - 1].level !== x.level ? h("div", {class: "fm__lvl"}, `Level ${x.level || 1}${dg.levelNames?.[x.level] ? ` · ${dg.levelNames[x.level]}` : ""}`) : null, h("div", {class: `lrow ${i === fm.fi ? "lrow--on" : ""}`},
+				h("div", {class: "lrow__main", on: {click: () => { fm.fi = i; fm.sel = -1; fmRender(); fmLayer(); }}}, h("b", null, x.name || "Fight"), h("div", {class: "small muted"}, `${mapOf(x)?.name || "missing map"} · ${x.enemies.length}`)),
+				h("button", {class: "btn btn--sm", title: "Delete", on: {click: () => { if (!confirm(`Delete “${x.name || `fight ${i + 1}`}”?`)) return; dg.fights.splice(i, 1); fm.fi = Math.max(0, Math.min(fm.fi, dg.fights.length - 1)); saveSoon(); fmRender(); fmLayer(); }}}, "✕"))]),
 			maps.length ? h("div", {class: "btnrow"}, h("select", {id: "fmNewMap", style: "flex:1;min-width:0"}, maps.map(m => h("option", {value: m.id}, m.name))),
-				h("button", {class: "btn btn--sm", on: {click: () => { dg.fights.push({id: uid(), name: `Fight ${dg.fights.length + 1}`, mapId: $("#fmNewMap").value, light: "map", enemies: []}); fm.fi = dg.fights.length - 1; fm.sel = -1; saveSoon(); fmRender(); fmLayer(); }}}, "+ Add")) : null);
+				h("button", {class: "btn btn--sm", title: "A new fight on the level of the selected one", on: {click: () => { const f = {id: uid(), name: `Fight ${dg.fights.length + 1}`, mapId: $("#fmNewMap").value, light: "map", level: fmFight()?.level || 1, enemies: []}; dg.fights.push(f); normLevels(); fm.fi = dg.fights.indexOf(f); fm.sel = -1; saveSoon(); fmRender(); fmLayer(); }}}, "+ Add")) : null);
 		if (!f) { fill(tools, h("p", {class: "small muted"}, "Add a fight on the left.")); return; }
 		const sel = f.enemies[fm.sel];
 		const pickBtn = (m, npc) => h("button", {class: `abtn ${fm.pick && (npc ? fm.pick.npc === npc.id : !fm.pick.npc && fm.pick.name === m.name && fm.pick.source === m.source) ? "abtn--sel" : ""}`,
@@ -472,7 +545,10 @@
 		const bestList = h("div", {class: "spawnlist"});
 		fill(tools,
 			h("div", {class: "card"},
-				h("label", null, "Name", h("input", {value: f.name || "", on: {input: e => { f.name = e.target.value; saveSoon(); }}})),
+				h("div", {class: "row2"},
+					h("label", null, "Name", h("input", {value: f.name || "", on: {input: e => { f.name = e.target.value; saveSoon(); }}})),
+					h("label", null, "Level", h("select", {on: {change: e => { f.level = Number(e.target.value); normLevels(); fm.fi = dg.fights.indexOf(f); saveSoon(); fmRender(); }}},
+						Array.from({length: (dg.levels || 1) + 1}, (_, k) => k + 1).map(l => h("option", {value: l, selected: (f.level || 1) === l}, l > (dg.levels || 1) ? `${l} (new)` : `${l}${dg.levelNames?.[l] ? ` · ${dg.levelNames[l]}` : ""}`))))),
 				h("div", {class: "row2"},
 					h("label", null, "Map", h("select", {on: {change: e => { f.mapId = e.target.value; saveSoon(); fmRender(); fmLayer(); }}}, maps.map(m => h("option", {value: m.id, selected: m.id === f.mapId}, m.name)))),
 					h("label", null, "Light", h("select", {on: {change: e => { f.light = e.target.value; saveSoon(); }}}, [["map", "As the map"], ["bright", "Bright"], ["dark", "Darkness"]].map(([v, l]) => h("option", {value: v, selected: (f.light || "map") === v}, l)))))),
@@ -508,7 +584,7 @@
 	// back from a game, the characters or the maps: refresh the party's status and the lists
 	document.addEventListener("visibilitychange", async () => {
 		if (document.hidden || !dg) return;
-		const d = await api.get("dungeons", dg.id); if (d) { dg.status = d.status || {}; dg.resting = d.resting; }
+		const d = await api.get("dungeons", dg.id); if (d) { dg.status = d.status || {}; dg.resting = d.resting; dg.done = d.done || []; }
 		[maps, chars] = await Promise.all([api.list("maps"), api.list("characters")]);
 		if (!fm.active && $("#modal").classList.contains("hidden")) renderBoard(); else renderStatus();
 	});

@@ -216,6 +216,8 @@
 		if (ed.drag && !ed.drag.pan) renderTools();
 		ed.drag = null; draw();
 	});
+	DTTouch.attach(cv, {view: () => view, redraw: () => draw(), oneFinger: "mouse", minS: 6, maxS: 120});
+	if (DTTouch.isTouch()) $("#hint").textContent = "One finger: paint · two fingers: pan and zoom";
 	cv.addEventListener("wheel", e => {
 		e.preventDefault(); if (!map) return;
 		const r = cv.getBoundingClientRect(); const mx = e.clientX - r.left; const my = e.clientY - r.top;

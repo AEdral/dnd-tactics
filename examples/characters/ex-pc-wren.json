@@ -144,7 +144,7 @@
  ],
  "inventory": [
   {
-   "id": "mwx5jxvgddhyi1",
+   "id": "mwxisxd4dcep62",
    "name": "Leather Armor",
    "source": "PHB",
    "qty": 1,
@@ -160,7 +160,7 @@
    }
   },
   {
-   "id": "mwx5jxvggiqjys",
+   "id": "mwxisxd4dqh0qw",
    "name": "Rapier",
    "source": "PHB",
    "qty": 1,
@@ -181,7 +181,7 @@
    }
   },
   {
-   "id": "mwx5jxvgq8pctb",
+   "id": "mwxisxd41fixcw",
    "name": "Dagger",
    "source": "PHB",
    "qty": 1,
@@ -233,6 +233,6 @@
   "inspiration": false
  },
  "notes": "Example hero: the support. Healing Word on fallen friends, Faerie Fire and Hold Person on enemies, Cutting Words.",
- "createdAt": 1795673357115,
+ "createdAt": 1795695611368,
  "updatedAt": 1795651200000
 }

@@ -115,7 +115,7 @@
  ],
  "inventory": [
   {
-   "id": "mwx5jxuhvs6iv4",
+   "id": "mwxisxbnehp3at",
    "name": "Chain Mail",
    "source": "PHB",
    "qty": 1,
@@ -133,7 +133,7 @@
    }
   },
   {
-   "id": "mwx5jxuhve8ssp",
+   "id": "mwxisxbo8ee3mi",
    "name": "Longsword",
    "source": "PHB",
    "qty": 1,
@@ -155,7 +155,7 @@
    }
   },
   {
-   "id": "mwx5jxuh516rgy",
+   "id": "mwxisxbopvj912",
    "name": "Shield",
    "source": "PHB",
    "qty": 1,
@@ -170,7 +170,7 @@
    }
   },
   {
-   "id": "mwx5jxuishihv4",
+   "id": "mwxisxboam5v6b",
    "name": "Javelin",
    "source": "PHB",
    "qty": 3,
@@ -220,6 +220,6 @@
   "inspiration": false
  },
  "notes": "Example hero: a sturdy front-liner. Stands between the enemies and the others, heals with Lay on Hands and Cure Wounds.",
- "createdAt": 1795673357080,
+ "createdAt": 1795695611315,
  "updatedAt": 1795651200000
 }

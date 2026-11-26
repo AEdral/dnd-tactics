@@ -19,18 +19,23 @@
 				<div class="choice__ico">🛡</div>
 				<h2>Dungeon Master</h2>
 				<p id="dmText">Your campaigns, maps, characters and fights. Players join with the link of a campaign.</p>
+				<div class="seg" id="dmTabs"><button type="button" data-tab="login" class="on">Log in</button><button type="button" data-tab="register">Create a DM account</button></div>
 				<form id="dmForm" class="choice__form">
-					<label class="field" id="dmPwField"><span id="dmPwLabel">DM password</span><input id="dmPw" type="password" autocomplete="current-password" placeholder="••••••"></label>
-					<button class="bigbtn" id="dmGo" type="submit">Login as DM</button>
+					<div id="dmFields" class="choice__fields">
+						<label class="field"><span>User name</span><input id="dmUser" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. mastermike"></label>
+						<label class="field"><span id="dmPwLabel">Password</span><input id="dmPw" type="password" autocomplete="current-password" placeholder="••••••"></label>
+						<label class="field hidden" id="dmPw2Field"><span>Password again</span><input id="dmPw2" type="password" autocomplete="new-password" placeholder="••••••"></label>
+					</div>
+					<button class="bigbtn" id="dmGo" type="submit">Log in as DM</button>
 					<div class="formerr" id="dmErr"></div>
 				</form>
 			</section>
 			<section class="choice choice--player">
 				<div class="choice__ico">🎲</div>
 				<h2>Join a campaign</h2>
-				<p>Paste the link your DM gave you (or its code), then pick your hero or bring a new one.</p>
+				<p>Open or paste the link your DM gave you, then pick your hero or bring a new one.</p>
 				<form id="joinForm" class="choice__form">
-					<label class="field"><span>Campaign link or code</span><input id="campLink" placeholder="http://…/join/… or the code" autocomplete="off"></label>
+					<label class="field"><span>Campaign link</span><input id="campLink" placeholder="http://…/join/…" autocomplete="off"></label>
 					<button class="bigbtn bigbtn--blue" type="submit">Join a campaign</button>
 					<div class="formerr" id="joinErr"></div>
 					<div class="note">Got a <b>game code</b> for a quick battle instead? <button type="button" class="linkbtn" id="codeToggle">Join with a game code</button></div>
@@ -50,6 +55,7 @@
 	<header class="top">
 		<div class="top__title"><b id="scName"></b> <span id="roundInfo" class="muted"></span></div>
 		<div class="top__mid" id="turnBanner"></div>
+		<button id="btnMenu" class="btn btn--sm top__menu" aria-label="Menu">☰</button>
 		<div class="top__right">
 			<a id="btnLeave" class="btn btn--sm hidden" href="/" title="Back to the campaign page">⌂ Campaign</a>
 			<span id="roomInfo" class="muted small"></span>
@@ -88,13 +94,17 @@
 		<div id="hint" class="hint"></div>
 		<a id="credit" class="credit hidden" href="https://www.forgotten-adventures.net" target="_blank" rel="noopener">Tokens and map assets: Forgotten Adventures</a>
 	</main>
-	<aside class="right">
+	<aside class="right" id="sheet" data-sheet="actions">
+		<nav class="sheet__tabs" id="sheetTabs">
+			<button data-p="actions" class="on">Actions</button><button data-p="info">Details</button><button data-p="log">Log</button><button data-p="" class="sheet__hide" title="Hide the panel">▾</button>
+		</nav>
 		<div id="actions" class="panel"></div>
 		<div id="info" class="panel"></div>
-		<div class="panel panel--log"><h3>Combat log</h3><div id="log" class="log"></div></div>
+		<div class="panel panel--log" id="logPanel"><h3>Combat log</h3><div id="log" class="log"></div></div>
 	</aside>
 </div>
 <script src="/maprender.js"></script>
+<script src="/touch.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

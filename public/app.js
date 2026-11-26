@@ -26,22 +26,33 @@
 		get: k => { try { return JSON.parse(localStorage.getItem(`dndt:${k}`)); } catch (e) { return null; } },
 		set: (k, v) => { try { localStorage.setItem(`dndt:${k}`, JSON.stringify(v)); } catch (e) { /* private mode */ } },
 	};
-	// Login as DM: the first time, the password typed becomes the DM password of this server
-	fetch("/api/me").then(r => r.json()).then(me0 => {
-		if (me0.dm) {
-			$("#dmText").textContent = "You are logged in as the Dungeon Master.";
-			$("#dmPwField").classList.add("hidden"); $("#dmGo").textContent = "Open the DM home →";
-		} else if (!me0.hasPassword) {
-			$("#dmText").textContent = "First time here: choose the DM password of this server (players never need it).";
-			$("#dmPwLabel").textContent = "Choose a DM password"; $("#dmPw").autocomplete = "new-password";
-		}
-		if (params.get("login") === "dm" && !me0.dm) $("#dmPw").focus();
+	// Dungeon Master: log in with a user name and password, or create an account
+	let dmTab = "login"; let me0 = {};
+	const setTab = t => {
+		dmTab = t;
+		document.querySelectorAll("#dmTabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+		$("#dmPw2Field").classList.toggle("hidden", t !== "register");
+		$("#dmPwLabel").textContent = t === "register" ? "Password (at least 6 characters)" : "Password";
+		$("#dmPw").autocomplete = t === "register" ? "new-password" : "current-password";
+		$("#dmGo").textContent = t === "register" ? "Create the account" : "Log in as DM";
+		$("#dmErr").textContent = "";
+	};
+	document.querySelectorAll("#dmTabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+	fetch("/api/me").then(r => r.json()).then(m => {
+		me0 = m;
+		if (m.dm) {
+			$("#dmText").textContent = `You are logged in as ${m.user}.`;
+			$("#dmTabs").classList.add("hidden"); $("#dmFields").classList.add("hidden"); $("#dmGo").textContent = "Open the DM home →";
+		} else if (!m.accounts) { setTab("register"); $("#dmText").textContent = "First time on this server: create your DM account (players never need one)."; }
+		if (!m.dm && !m.signup) $("#dmTabs").classList.add("hidden");
+		if (params.get("login") === "dm" && !m.dm) $("#dmUser").focus();
 	}).catch(() => {});
 	$("#dmForm").onsubmit = async e => {
 		e.preventDefault();
 		const next = params.get("next") && params.get("next").startsWith("/") ? params.get("next") : "/dm.html";
-		if (!$("#dmPwField").classList.contains("hidden")) {
-			const r = await fetch("/api/dm/login", {method: "POST", body: JSON.stringify({password: $("#dmPw").value})});
+		if (!me0.dm) {
+			if (dmTab === "register" && $("#dmPw").value !== $("#dmPw2").value) { $("#dmErr").textContent = "The two passwords are different"; return; }
+			const r = await fetch(`/api/dm/${dmTab === "register" ? "register" : "login"}`, {method: "POST", body: JSON.stringify({user: $("#dmUser").value, password: $("#dmPw").value})});
 			if (!r.ok) { $("#dmErr").textContent = (await r.json().catch(() => ({}))).error || "Login failed"; $("#dmPw").select(); return; }
 		}
 		location.href = next;
@@ -50,9 +61,9 @@
 	$("#joinForm").onsubmit = e => {
 		e.preventDefault();
 		const v = $("#campLink").value.trim();
-		const id = (v.match(/\/join\/([A-Za-z0-9_-]+)/) || [])[1] || (/^[A-Za-z0-9_-]{6,}$/.test(v) ? v : null);
-		if (!id) { $("#joinErr").textContent = "Paste the campaign link your DM sent you"; return; }
-		location.href = `/join/${id}`;
+		const m = v.match(/\/join\/([A-Za-z0-9_-]+)(?:\/([A-Za-z0-9_-]+))?/);
+		if (!m) { $("#joinErr").textContent = "Paste the campaign link your DM sent you"; return; }
+		location.href = `/join/${m[1]}${m[2] ? `/${m[2]}` : ""}`;
 	};
 	$("#codeToggle").onclick = () => $("#codeBox").classList.toggle("hidden");
 	$("#joinName").value = store.get("name") || "";
@@ -73,12 +84,23 @@
 		conn = {room, dmKey};
 		const pid = store.get(`pid:${room}`);
 		ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`);
-		ws.onopen = () => { retry = 0; ws.send(JSON.stringify({t: "hello", room, role, dmKey, name, playerId: pid})); };
+		const invite = params.get("campaign") ? (store.get(`campaign:${params.get("campaign")}`) || {}).key : undefined;
+		ws.onopen = () => { retry = 0; ws.send(JSON.stringify({t: "hello", room, role, dmKey, name, playerId: pid, invite})); };
 		ws.onmessage = ev => {
 			const m = JSON.parse(ev.data);
 			if (m.t === "welcome") { store.set(`pid:${room}`, m.playerId); $("#lobby").classList.add("hidden"); $("#game").classList.remove("hidden"); resize(); }
 			else if (m.t === "error") { toast(m.msg); if (!S) $("#lobbyErr").textContent = m.msg; }
 			else if (m.t === "state") onState(m);
+			else if (m.t === "kicked") {
+				// the DM made a new invite link: this player is out until they come back with it
+				ws.onclose = null; S = null;
+				try { const k = `dndt:campaign:${m.campaign}`; const c = JSON.parse(localStorage.getItem(k) || "{}"); delete c.key; localStorage.setItem(k, JSON.stringify(c)); } catch (e) { /* private mode */ }
+				$("#game").classList.add("hidden"); $("#lobby").classList.remove("hidden");
+				document.querySelector("#lobby .landing__in").replaceChildren(h("div", {class: "camp", style: "max-width:520px;margin:0 auto;text-align:center;align-items:center"},
+					h("div", {class: "choice__ico"}, "🚪"), h("h1", null, "You are out of this campaign"),
+					h("p", {class: "muted"}, "The DM made a new invite link, so the old one doesn't work any more. If you should be playing, ask the DM for the new link."),
+					h("a", {class: "bigbtn", href: "/"}, "← Home")));
+			}
 			else if (m.t === "moved") {
 				// the campaign went on to another fight: follow it with the same name and hero
 				toast("The DM started another fight: joining it…");
@@ -114,7 +136,7 @@
 		// a new map (next fight of a dungeon, reset): fit and redraw it
 		const mk = `${S.map.w}x${S.map.h}|${S.map.tiles.join("")}|${JSON.stringify(S.map.props || [])}|${S.scenario?.theme}`;
 		if (first || mk !== mapKey) { mapKey = mk; if (!first) { anim.clear(); visCache = {key: null, set: null}; } fitView(); buildMapLayer(); }
-		if (prevCur !== S.current) mode = null;
+		if (prevCur !== S.current) { mode = null; if (!first && S.phase === "combat" && iControl()) showSheet("actions"); }
 		if (mode && !S.options) mode = null;
 		// joined from a campaign: take control of my hero as soon as it is on the map
 		const camp = params.get("campaign") && store.get(`campaign:${params.get("campaign")}`);
@@ -157,13 +179,12 @@
 		$("#dgTools").classList.toggle("hidden", !dg || !dm);
 		if (dg) {
 			$("#scName").textContent = `${dg.name} · ${dg.fight}`;
-			$("#dgInfo").textContent = `Fight ${dg.index + 1}/${dg.count}`;
+			$("#dgInfo").textContent = `Level ${dg.level || dg.index + 1}${dg.levels ? `/${dg.levels}` : ""}${dg.levelName ? ` · ${dg.levelName}` : ""}`;
 			$("#dgBoard").href = `/dungeons.html?dungeon=${encodeURIComponent(dg.id)}`;
 			const calm = S.phase !== "combat";
 			$("#btnShort").disabled = !calm || S.rest?.kind === "short"; $("#btnLong").disabled = !calm;
 			$("#btnEndRest").classList.toggle("hidden", !S.rest);
-			$("#btnNext").disabled = dg.index + 1 >= dg.count;
-			$("#btnNext").textContent = dg.index + 1 >= dg.count ? "Last fight" : "Next fight ▶";
+			$("#btnNext").disabled = false; $("#btnNext").textContent = "Next fight ▶";
 		}
 		$("#btnPause").textContent = S.paused ? "Resume AI" : "Pause AI";
 		$("#btnPause").classList.toggle("btn--on", S.paused);
@@ -490,14 +511,15 @@
 	}
 
 	function hintText () {
-		let t = "Wheel: zoom · right-drag: pan";
-		if (mode?.kind === "attack") t = "Click a highlighted creature to attack · Esc to cancel";
+		const touch = DTTouch.isTouch();
+		let t = touch ? "Pinch: zoom · drag: pan" : "Wheel: zoom · right-drag: pan";
+		if (mode?.kind === "attack") t = `${touch ? "Tap" : "Click"} a highlighted creature to attack${touch ? "" : " · Esc to cancel"}`;
 		else if (mode?.kind === "spell") t = (needsPoint(mode.sp) ? "Click on the map" : noTarget(mode.sp) ? "Press Cast" : "Click highlighted creatures") + " · Esc to cancel";
 		else if (mode?.kind === "special") t = (mode.sp.area ? "Click where to place the area" : "Click a highlighted creature") + " · Esc to cancel";
 		else if (["sustain", "hasteAttack"].includes(mode?.kind)) t = "Click a highlighted creature · Esc to cancel";
 		else if (mode?.kind === "shake") t = "Click the creature to shake awake";
 		else if (mode?.kind === "help") t = mode.step === 1 ? "Click the ally you help" : "Click the enemy";
-		else if (iControl()) t = "Click a lit square to move · " + t;
+		else if (iControl()) t = `${touch ? "Tap" : "Click"} a lit square to move · ` + t;
 		else if (me?.role === "dm" && S?.phase === "setup") t = "Drag tokens to place them · " + t;
 		$("#hint").textContent = t;
 	}
@@ -857,7 +879,12 @@
 	});
 	window.addEventListener("mouseup", e => {
 		if (pan) { pan = null; return; }
-		if (drag) { const r = cv.getBoundingClientRect(); const [x, y] = toCell(e.clientX - r.left, e.clientY - r.top); dmCmd({op: "place", uid: drag.uid, x, y}); drag = null; }
+		if (drag) {
+			const r = cv.getBoundingClientRect(); const [x, y] = toCell(e.clientX - r.left, e.clientY - r.top);
+			const u = unitById(drag.uid);
+			if (!u || u.x !== x || u.y !== y) dmCmd({op: "place", uid: drag.uid, x, y});
+			drag = null;
+		}
 	});
 	cv.addEventListener("click", e => {
 		if (!S) return;
@@ -893,9 +920,11 @@
 			}
 			return;
 		}
-		if (u) { selected = u.id; spawning = false; renderInfo(); draw(); }
+		if (u) { selected = u.id; spawning = false; renderInfo(); draw(); if (!(iControl() && u.id === S.current)) showSheet("info"); }
 		if (iControl() && S.options.move.some(([mx, my]) => mx === x && my === y)) cmd({t: "move", x, y});
 	});
+	// phones and tablets: one finger pans, two fingers zoom, a tap is a click, the DM drags tokens during setup
+	DTTouch.attach(cv, {view: () => view, redraw: () => draw(), minS: 12, maxS: 90, isDragging: () => !!drag});
 	/* turning a token: Q / E (45°, with Shift 15°), Shift + mouse wheel, or the buttons on the card */
 	const canTurn = u => u && !u.dead && (me.role === "dm" || u.owner === me.id) && (portrait(u) ? false : !!tokenImg(u));
 	function turnUnit (u, by) {
@@ -911,15 +940,54 @@
 	window.addEventListener("keydown", e => { if (e.key === "Escape") { mode = null; renderActions(); hintText(); draw(); } if (e.key === " " && iControl() && document.activeElement === document.body) { e.preventDefault(); cmd({t: "end"}); } });
 	function unitAt (x, y) { return [...S.units].reverse().find(u => !u.dead && x >= u.x && x < u.x + u.size && y >= u.y && y < u.y + u.size) || S.units.find(u => x >= u.x && x < u.x + u.size && y >= u.y && y < u.y + u.size); }
 
+	/* ====================== phones: the menu and the panel at the bottom ====================== */
+
+	const small = () => matchMedia("(max-width: 820px)").matches;
+	function setSheet (p) {
+		const sh = $("#sheet");
+		if (p === sh.dataset.sheet && p) p = "";          // the open tab again: fold the panel
+		sh.dataset.sheet = p;
+		document.querySelectorAll("#sheetTabs button").forEach(b => b.classList.toggle("on", !!p && b.dataset.p === p));
+		$("#sheetTabs .sheet__hide").textContent = p ? "▾" : "▴";
+		requestAnimationFrame(resize);
+	}
+	document.querySelectorAll("#sheetTabs button").forEach(b => b.onclick = () => setSheet(b.dataset.p || ($("#sheet").dataset.sheet ? "" : "actions")));
+	$("#btnMenu").onclick = e => { e.stopPropagation(); $(".top").classList.toggle("top--open"); };
+	document.addEventListener("click", e => { if (!e.target.closest(".top")) $(".top").classList.remove("top--open"); });
+	// a tool of the menu opens its dialog in the Details tab
+	document.querySelector(".top__right").addEventListener("click", e => {
+		if (!small() || !e.target.closest("button, label")) return;
+		$(".top").classList.remove("top--open");
+		if (["btnLibChar", "btnSpawn", "btnNext"].includes(e.target.closest("button, label").id)) { $("#sheet").dataset.sheet = ""; setSheet("info"); }
+	});
+	const showSheet = p => { if (small() && $("#sheet").dataset.sheet !== p) { $("#sheet").dataset.sheet = ""; setSheet(p); } };
+
 	/* ====================== top bar ====================== */
 
 	$("#btnStart").onclick = () => dmCmd({op: "start"});
 	$("#btnShort").onclick = () => { if (confirm("Short rest (1 hour)? Pact slots, Second Wind and similar come back; then each hero can spend hit dice from their card.")) send({t: "rest", kind: "short"}); };
 	$("#btnLong").onclick = () => { if (confirm("Long rest (8 hours)? Hit points, spell slots and abilities come back, and half of the hit dice.")) send({t: "rest", kind: "long"}); };
 	$("#btnEndRest").onclick = () => send({t: "rest", kind: "end"});
-	$("#btnNext").onclick = () => {
+	// next fight: one of this level not won yet, or one of the next level (the levels of the dungeon board)
+	$("#btnNext").onclick = async () => {
+		const d = await fetch(`/api/lib/dungeons/${encodeURIComponent(S.dungeon.id)}`).then(r => r.json()).catch(() => null);
+		if (!d) return;
+		const fs = d.fights || [];
+		if (fs.every(f => !f.level)) fs.forEach((f, i) => { f.level = i + 1; });
+		const lv = S.dungeon.level || 1; const done = new Set([...(d.done || []), S.dungeon.fightId]);
+		const same = fs.filter(f => (f.level || 1) === lv && !done.has(f.id));
+		const nextLv = Math.min(...fs.filter(f => (f.level || 1) > lv).map(f => f.level || 1));
+		const next = fs.filter(f => (f.level || 1) === nextLv);
 		const foes = S.units.filter(u => u.side === "enemy" && !u.dead && (u.hp == null || u.hp > 0)).length;
-		if (confirm(foes && S.phase !== "ended" ? `${foes} enemies are still standing. Go to the next fight anyway? The heroes keep their hit points and spent resources.` : "Go to the next fight? The heroes keep their hit points and spent resources.")) send({t: "nextFight"});
+		const box = $("#info"); spawning = true;
+		const opt = f => h("button", {class: "abtn", on: {click: () => { spawning = false; send({t: "nextFight", fight: f.id}); }}}, f.name || "Fight",
+			h("small", null, `Level ${f.level || 1}${d.levelNames?.[f.level] ? ` · ${d.levelNames[f.level]}` : ""} · ${(f.enemies || []).length} creatures${(d.done || []).includes(f.id) ? " · won" : ""}`));
+		rc(box, h("h3", null, "Next fight"),
+			h("p", {class: "small muted"}, "The heroes keep their hit points and spent resources.", foes && S.phase !== "ended" ? ` ${foes} enemies are still standing here.` : ""),
+			same.length ? [h("div", {class: "small", style: "color:var(--gold);margin-top:8px"}, `Still on level ${lv}`), h("div", {class: "spawnlist"}, same.map(opt))] : null,
+			next.length ? [h("div", {class: "small", style: "color:var(--gold);margin-top:8px"}, `Level ${nextLv}${d.levelNames?.[nextLv] ? ` · ${d.levelNames[nextLv]}` : ""}`), h("div", {class: "spawnlist"}, next.map(opt))] : null,
+			!same.length && !next.length ? h("p", null, "That was the last fight of the dungeon.") : null,
+			h("button", {class: "btn btn--sm", style: "margin-top:8px", on: {click: () => { spawning = false; renderInfo(); }}}, "Cancel"));
 	};
 	$("#btnSpawn").onclick = () => spawnDialog();
 	$("#btnPause").onclick = () => send({t: "pause", value: !S.paused});
@@ -928,7 +996,8 @@
 	$("#btnInvite").onclick = async () => {
 		const me0 = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
 		const base = /^(localhost|127\.|\[::1\])/.test(location.hostname) && me0.lan?.length ? me0.lan[0] : location.origin;
-		const url = S.dungeon ? `${base}/join/${S.dungeon.id}` : `${base}/?room=${S.room}`;
+		const d = S.dungeon ? await fetch(`/api/lib/dungeons/${encodeURIComponent(S.dungeon.id)}`).then(r => r.json()).catch(() => null) : null;
+		const url = S.dungeon ? `${base}/join/${S.dungeon.id}/${d?.invite || ""}` : `${base}/?room=${S.room}`;
 		try { await navigator.clipboard.writeText(url); toast(`Player link copied: ${url}`); } catch (e) { prompt("Player link:", url); }
 	};
 	document.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => { if (confirm(b.title + "?")) send({t: "undo", n: Number(b.dataset.undo)}); });
@@ -955,7 +1024,7 @@
 	else if (params.get("room") && params.get("campaign")) {
 		const camp = store.get(`campaign:${params.get("campaign")}`) || {};
 		connect(params.get("room").toUpperCase(), "player", null, camp.name || store.get("name") || "Player");
-		$("#btnLeave").href = `/join/${encodeURIComponent(params.get("campaign"))}`; $("#btnLeave").classList.remove("hidden");
+		$("#btnLeave").href = `/join/${encodeURIComponent(params.get("campaign"))}/${encodeURIComponent(camp.key || "")}`; $("#btnLeave").classList.remove("hidden");
 		// the hero was chosen on the campaign page
 		$("#btnLibChar").classList.add("hidden"); $("#btnImport").classList.add("hidden");
 	}

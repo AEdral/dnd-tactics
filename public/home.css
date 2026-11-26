@@ -48,6 +48,11 @@
 .badge--live { color: #9be29b; border-color: rgba(90,163,90,.5); background: rgba(90,163,90,.12); }
 .badge--live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #5ad35a; box-shadow: 0 0 8px #5ad35a; }
 
+.seg { display: flex; background: rgba(0,0,0,.3); border: 1px solid var(--line); border-radius: 11px; padding: 3px; gap: 3px; }
+.seg button { flex: 1; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 8px 6px; border-radius: 8px; cursor: pointer; }
+.seg button.on { background: rgba(215,165,72,.18); color: var(--text); }
+.choice__fields { display: flex; flex-direction: column; gap: 10px; }
+
 /* DM home */
 .topbar { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(10px); background: rgba(22,19,15,.8); border-bottom: 1px solid var(--line); }
 .topbar__in { max-width: 1180px; margin: 0 auto; padding: 10px 24px; display: flex; align-items: center; gap: 18px; }
@@ -116,7 +121,28 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 760px) {
+	.home { height: 100dvh; }
 	.choices { grid-template-columns: 1fr; }
-	.topbar__in { flex-wrap: wrap; }
-	.wrap { padding: 18px 14px 40px; }
+	.landing { padding: 16px 12px; place-items: start center; }
+	.landing__head { margin: 10px 0 18px; }
+	.choice { padding: 18px; border-radius: 16px; }
+	.choice:hover { transform: none; }
+	.topbar__in { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+	.topbar__nav { order: 3; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; }
+	.topbar__nav::-webkit-scrollbar { display: none; }
+	.topbar__nav a { flex: none; }
+	.wrap { padding: 14px 12px 40px; }
+	.sect { margin-top: 24px; }
+	.sect__head { flex-wrap: wrap; align-items: center; }
+	.sect__head > div { flex-basis: 100%; }
+	.sect__head .bigbtn { margin-left: 0; }
+	.grid, .grid--sm { grid-template-columns: 1fr; }
+	.join { padding: 14px 12px 40px; }
+	.camp h1 { font-size: 24px; }
+	.steps { gap: 4px; }
+	.step { font-size: 12px; }
+	.pick { grid-template-columns: 1fr; }
+	.field input { font-size: 16px; }
 }
+.tile, .linkbox, .chartile__top { min-width: 0; }
+.grid > * { min-width: 0; }
