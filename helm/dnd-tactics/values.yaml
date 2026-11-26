@@ -1,0 +1,73 @@
+replicaCount: 1  # games live in the server's memory and the data on one volume: one replica only
+
+image:
+  repository: dnd-tactics   # CI -> ghcr.io/<owner>/dnd-tactics
+  tag: latest               # CI -> the release tag
+  pullPolicy: IfNotPresent  # CI -> Always
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations:
+    # long timeouts for the games' WebSocket
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  hosts:
+    - host: dnd-tactics.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# DM accounts, campaigns, maps, characters, saved games, the 5etools cache and the art pack (/data/assets)
+persistence:
+  enabled: true
+  size: 2Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  existingClaim: ""
+
+app:
+  # "off" closes DM sign-ups once the first account exists
+  dmSignup: ""
+  # where the 5etools data is downloaded from (the server needs to reach it the first time; then it is cached)
+  dataUrl: ""
+
+extraEnv: []
+
+resources:
+  limits:
+    cpu: 1000m
+    memory: 768Mi
+  requests:
+    cpu: 100m
+    memory: 192Mi
+
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 3
+
+# the first start downloads the 5etools data: give it time
+readinessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  failureThreshold: 30
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

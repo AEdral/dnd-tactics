@@ -1,0 +1,239 @@
+{
+ "id": "ex-campaign",
+ "name": "Example — Shadows over Millbrook",
+ "description": "A short adventure for 4 heroes of level 3: a goblin cave, an ambush on the road, a haunted chapel.",
+ "party": [
+  "ex-pc-thorin",
+  "ex-pc-lyra",
+  "ex-pc-vex",
+  "ex-pc-wren"
+ ],
+ "npcs": [
+  {
+   "id": "ex-npc-grik",
+   "name": "Grik the Boss",
+   "monster": "Goblin Boss",
+   "source": "MM",
+   "size": "S",
+   "side": "enemy",
+   "token": null,
+   "notes": "Leader of the cave goblins. Hides behind his wolves; flees at half hit points."
+  },
+  {
+   "id": "ex-npc-vex",
+   "name": "Captain Vex",
+   "monster": "Bandit Captain",
+   "source": "MM",
+   "size": "M",
+   "side": "enemy",
+   "token": null,
+   "notes": "Pays the goblins for the travellers they capture. Can be persuaded to surrender."
+  },
+  {
+   "id": "ex-npc-priest",
+   "name": "The Bone Priest",
+   "monster": "Cult Fanatic",
+   "source": "MM",
+   "size": "M",
+   "side": "enemy",
+   "token": null,
+   "notes": "Raises the dead of the old chapel. The final enemy."
+  },
+  {
+   "id": "ex-npc-hermit",
+   "name": "Old Hask",
+   "monster": "Commoner",
+   "source": "MM",
+   "size": "M",
+   "side": "neutral",
+   "token": null,
+   "notes": "A hermit caught in the middle of the ambush on the road: neutral, he only wants to hide."
+  }
+ ],
+ "fights": [
+  {
+   "id": "ex-fight-1",
+   "level": 1,
+   "name": "The cave mouth",
+   "mapId": "ex-map-cave",
+   "light": "map",
+   "description": "Goblins and their wolf guard the way in (medium: 700 XP).",
+   "enemies": [
+    {
+     "npc": "ex-npc-grik",
+     "x": 23,
+     "y": 11,
+     "monster": "Goblin Boss",
+     "source": "MM",
+     "size": "S",
+     "side": "enemy"
+    },
+    {
+     "monster": "Goblin",
+     "source": "MM",
+     "x": 20,
+     "y": 9,
+     "side": "enemy"
+    },
+    {
+     "monster": "Goblin",
+     "source": "MM",
+     "x": 19,
+     "y": 13,
+     "side": "enemy"
+    },
+    {
+     "monster": "Wolf",
+     "source": "MM",
+     "x": 17,
+     "y": 7,
+     "side": "enemy"
+    }
+   ]
+  },
+  {
+   "id": "ex-fight-2",
+   "level": 2,
+   "name": "Ambush on the road",
+   "mapId": "ex-map-road",
+   "light": "map",
+   "description": "Captain Vex's bandits wait at the bridge (hard: 1050 XP); old Hask hides nearby.",
+   "enemies": [
+    {
+     "npc": "ex-npc-vex",
+     "x": 24,
+     "y": 7,
+     "monster": "Bandit Captain",
+     "source": "MM",
+     "size": "M",
+     "side": "enemy"
+    },
+    {
+     "monster": "Bandit",
+     "source": "MM",
+     "x": 22,
+     "y": 5,
+     "side": "enemy"
+    },
+    {
+     "monster": "Bandit",
+     "source": "MM",
+     "x": 22,
+     "y": 9,
+     "side": "enemy"
+    },
+    {
+     "monster": "Bandit",
+     "source": "MM",
+     "x": 26,
+     "y": 6,
+     "side": "enemy"
+    },
+    {
+     "npc": "ex-npc-hermit",
+     "x": 12,
+     "y": 9,
+     "side": "neutral",
+     "monster": "Commoner",
+     "source": "MM",
+     "size": "M"
+    }
+   ]
+  },
+  {
+   "id": "ex-fight-2b",
+   "level": 2,
+   "name": "Wolves in the woods",
+   "mapId": "ex-map-road",
+   "light": "map",
+   "description": "The shortcut through the woods: a dire wolf and its pack (medium: 700 XP).",
+   "enemies": [
+    {
+     "monster": "Dire Wolf",
+     "source": "MM",
+     "size": "L",
+     "x": 20,
+     "y": 12,
+     "side": "enemy"
+    },
+    {
+     "monster": "Wolf",
+     "source": "MM",
+     "x": 17,
+     "y": 9,
+     "side": "enemy"
+    },
+    {
+     "monster": "Wolf",
+     "source": "MM",
+     "x": 24,
+     "y": 8,
+     "side": "enemy"
+    },
+    {
+     "monster": "Wolf",
+     "source": "MM",
+     "x": 15,
+     "y": 13,
+     "side": "enemy"
+    }
+   ]
+  },
+  {
+   "id": "ex-fight-3",
+   "level": 3,
+   "name": "The Bone Priest",
+   "mapId": "ex-map-chapel",
+   "light": "map",
+   "description": "The dead rise in the old chapel (hard: 1300 XP). Take a short rest before.",
+   "enemies": [
+    {
+     "npc": "ex-npc-priest",
+     "x": 11,
+     "y": 3,
+     "monster": "Cult Fanatic",
+     "source": "MM",
+     "size": "M",
+     "side": "enemy"
+    },
+    {
+     "monster": "Skeleton",
+     "source": "MM",
+     "x": 8,
+     "y": 4,
+     "side": "enemy"
+    },
+    {
+     "monster": "Skeleton",
+     "source": "MM",
+     "x": 15,
+     "y": 4,
+     "side": "enemy"
+    },
+    {
+     "monster": "Zombie",
+     "source": "MM",
+     "x": 9,
+     "y": 7,
+     "side": "enemy"
+    },
+    {
+     "monster": "Zombie",
+     "source": "MM",
+     "x": 14,
+     "y": 7,
+     "side": "enemy"
+    }
+   ]
+  }
+ ],
+ "status": {},
+ "done": [],
+ "updatedAt": 1795651200000,
+ "levels": 3,
+ "levelNames": {
+  "1": "The goblin cave",
+  "2": "Two ways to the chapel",
+  "3": "The haunted chapel"
+ }
+}

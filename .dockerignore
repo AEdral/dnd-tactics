@@ -1,0 +1,16 @@
+.git
+.github
+.gitignore
+node_modules
+*.md
+docs
+pages
+helm
+tools
+library
+saves
+cache
+assets
+data
+start.bat
+*.tgz

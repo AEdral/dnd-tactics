@@ -4,7 +4,73 @@ Turn-based tactical combat with the D&D 5e (2014) rules, in the style of Baldur'
 Rules data (monsters, spells, items, classes) comes from [5etools](https://5e.tools); characters come from the
 **5etools Characters** extension and are computed by the same rules engine.
 
-## Start
+![A fight on the forest road](docs/assets/game.webp)
+
+| | |
+|---|---|
+| Project page (latest release) | https://aedral.github.io/dnd-tactics/ |
+| Players' page of online games | https://aedral.github.io/dnd-tactics/play/ |
+| Online session server | Cloudflare Worker `dnd-tactics-sessions` (`worker/`, see [docs/online.md](docs/online.md)) |
+| Container image | `ghcr.io/aedral/dnd-tactics` (`:vX.Y.Z`, `:X.Y.Z`, `:latest`; amd64 + arm64) |
+| Helm chart | `oci://ghcr.io/aedral/dnd-tactics/dnd-tactics` |
+| Docker Compose | http://localhost:3080 |
+| Node | http://localhost:3000 |
+
+## Run it
+
+With Docker (everything the game saves goes into the `/data` volume):
+
+```bash
+docker run -d --name dnd-tactics -p 3080:80 -v dnd-tactics-data:/data ghcr.io/aedral/dnd-tactics:latest
+# or, from this folder:
+docker compose up --build        # http://localhost:3080, data in ./data
+```
+
+On Kubernetes:
+
+```bash
+helm install dnd-tactics oci://ghcr.io/aedral/dnd-tactics/dnd-tactics --version <X.Y.Z>
+kubectl port-forward svc/dnd-tactics 3080:80
+```
+
+The chart runs one replica (games live in the server's memory) with a 2 Gi volume for `/data`; see
+`helm/dnd-tactics/values.yaml` for the ingress (WebSocket timeouts already set for ingress-nginx), `persistence.*` and
+`app.dmSignup`. In the container the art pack goes into `/data/assets` (`./data/assets` with Compose).
+
+Folders, all changeable with environment variables: `LIBRARY_DIR` (accounts, campaigns, maps, characters),
+`SAVES_DIR` (games), `CACHE_DIR` (5etools data), `ASSETS_DIR` (art pack). `GET /health` answers `{ok, version}`.
+
+## Release
+
+Commits on `main` publish nothing. A tag publishes everything (`.github/workflows/release.yml`):
+
+```bash
+git tag v0.16.0          # the same version as package.json
+git push origin v0.16.0
+```
+
+1. checks that the code parses, then builds and pushes the image to GHCR: `:v0.16.0`, `:0.16.0`, `:latest` (amd64 + arm64)
+2. lints, packages and pushes the Helm chart to GHCR (`--version 0.16.0`, image tag `v0.16.0`)
+3. deploys the online session server (`worker/`) to Cloudflare Workers, if the `CLOUDFLARE_API_TOKEN` and
+   `CLOUDFLARE_ACCOUNT_ID` secrets are set ([docs/online.md](docs/online.md))
+4. publishes on GitHub Pages `pages/` (the project page, with the commands of that release) and `play/`, the players'
+   page of online games (`node tools/build-play.js`)
+
+GitHub Pages can't run the game (it needs the Node server): it shows the project page with the install commands of the
+latest release. One-time setup: **Settings → Pages → Source: GitHub Actions** (if the first run fails with *Get Pages site
+failed*, set it and re-run the workflow); to pull without logging in, make the two GHCR packages (`dnd-tactics` and
+`dnd-tactics/dnd-tactics`) public in their *Package settings*. Method: [docs/repo-org.md](docs/repo-org.md).
+
+## Online games
+
+Players don't need to be on your network: the DM's app sends a fight to a small session server on Cloudflare (free
+plan) and the players open a link to the players' page on GitHub Pages, from any computer or phone. The session
+server keeps only the game in progress and deletes it when the DM ends the session (or after 6 hours unused); the
+party's status goes back into the campaign on the DM's computer. On the campaign board, **Online** plays a fight online,
+▷ on your own server. Setup (Cloudflare account, two GitHub secrets, one setting in the DM home) and details:
+**[docs/online.md](docs/online.md)**.
+
+## Start from source
 
 Requires **Node.js 18+** and nothing else (no `npm install`).
 
@@ -68,9 +134,36 @@ on the map, as their license requires.
 - Before the fight the DM drags tokens to place them and decides which creatures are **automatic** (AI) or
   **manual** (the DM moves them). Party heroes nobody plays are automatic too. Then *Start combat*.
 
+### The battle screen
+
+- **Header**: the fight and the round, whose turn it is; for the DM the combat tools (Start, Pause AI, Confirm turns,
+  undo, + Creature, Next fight) and the others under **⋯** (home, board, player link, rests, reset, add / import a character).
+- **Combat log** on the left: *☰ Log* or « hides it (remembered). Newest first, in blocks by turn; every action is one
+  entry with what it did in a few words on top (“Goblin 1 shoots Lyra Swiftarrow! Miss.”, “Mordai Vex casts Eldritch
+  Blast! Hits Bandit 2! 12 force damage. Bandit 2 is defeated.”) and all the data under it (attack rolls, damage dice, saves).
+- **Turn order** over the map: a translucent bar with each creature's token, name, initiative and health; it scrolls
+  sideways, follows the turn, and a click selects the creature.
+- **Details** on the right, for the selected creature. The DM sees everything (stat block, HP, conditions, controls).
+  A player sees all of their own hero; of the others only the name, how they are doing (healthy / bloodied / down),
+  their conditions and the **description**: for monsters the text of the bestiary (5etools), for heroes race, appearance
+  and notes of the character sheet. The DM can write their own description for the players, and sees the notes of the
+  NPC folder.
+- **Action bar** at the bottom: the hero whose turn it is, what is left (**Move · Action · Bonus · Reaction**) and the
+  actions in groups (attacks, spells by level, special, actions…). The four pills are filters: *Bonus* shows only what
+  uses the bonus action, *Move* what moves you, *Reaction* the automatic reactions; tap again to see everything.
+  A spell's options (slot, metamagic, targets) open over the map.
+
+### Confirm turns (for narrating)
+
+**Confirm turns** (DM, before or during the fight) changes how the creatures with *Auto: on* play: they still choose
+and do everything by themselves, but when they are done they stop, and the action bar shows **what they did** this
+turn with a pulsing **End turn ▶**. The DM reads it, tells the table what happens, and ends the turn (or Space); the
+next creature goes on. The players see “… has finished — the DM is telling what happens”. Switch it off and the
+automatic creatures end their turns by themselves again. It works in online games too.
+
 ### On your turn
 
-The panel shows only what you can still do: once the action is spent, only bonus actions and what else is left remain
+The bar shows only what you can still do: once the action is spent, only bonus actions and what else is left remain
 (and after a bonus-action spell only cantrips, as the rules say). Casting an action spell as a sorcerer with Quickened Spell
 asks every time *Cast with: Action / Bonus action (2 SP)*; summons with forms (Summon Celestial: Avenger or Defender) ask
 for the form, and the Defender's Radiant Mace gives temporary HP.
@@ -135,6 +228,52 @@ Misty Step, summons, Stinking Cloud and Spirit Guardians stay visible while they
 - Select any token to change HP, toggle conditions, switch it between automatic and manual, hide it, assign it to a player or remove it.
 - *Reset* restarts the scenario (imported characters are kept).
 
+## Logging in: Dungeon Master or player
+
+The start page has two choices:
+- **Dungeon Master** — *Create a DM account* (a user name and a password of at least 6 characters), then *Log in*. Accounts
+  are kept in `library/accounts.json` (passwords as scrypt hashes; a login lasts 30 days on that device). Every DM has the
+  **DM home**: campaigns, characters, maps and quick battles. Campaigns and maps belong to the DM who made them (other DMs
+  don't see them); the examples are shared by every DM; characters are shared by everybody. Only a DM can change maps and
+  campaigns, start games and delete characters. *Change password* (it logs out your other devices) and *Log out* are in the
+  menu at the top right. To stop new sign-ups once your account exists, start the server with `DM_SIGNUP=off`.
+  Coming from v0.12–0.14: the old DM password still works, with the user name `dm`.
+- **Join a campaign** — players open the link of a campaign (`http://<dm-computer>:3000/join/<id>/<key>`, *Copy* on the
+  DM home, *Player link* on the board and *Copy player link* in the game; it uses the computer's network address when the DM
+  is on `localhost`). On the campaign page they write their name and pick their hero: one of the campaign's party, one they
+  made before, a `.json` of the 5etools Characters builder, or a new one made in the builder; they can also upload its
+  top-down token. They enter the fight the DM is running, or wait for it and go in by themselves when it starts; when the DM
+  moves on to another fight, they follow. Quick battles still use a game code (*Join with a game code*).
+- **A new link keeps unwanted players out** — **↻** next to the link on the DM home (or *↻ New link* on the board) makes a new
+  player link. The old one stops working at once: whoever is in the campaign's game with it is sent out (their heroes go
+  back to the DM) and can't come back with it. Send the new link only to the players you want.
+
+## Phones and tablets
+
+Every page works on a phone. In the game the turn order stays over the map, the map takes the screen (one finger pans,
+two fingers zoom, a tap is a click; the DM drags tokens during setup) and the action bar is at the bottom; the combat log
+(*☰ Log*) and the details (ⓘ, or a tap on a creature) slide in from the sides. The DM's other tools are under ⋯.
+On the board, the fights scroll sideways in each level and the *Level* menu of a card moves it to another level (drag & drop
+needs a mouse); the map editor and the Fight manager draw and place with one finger and pan / zoom with two.
+
+## Examples
+
+The first time the server starts with an empty `library/`, it copies in the examples of `examples/` (also later with
+*Restore the examples* in the DM menu, which puts back the example files you changed and leaves the rest alone):
+
+| What | Files | What it shows |
+|---|---|---|
+| **Campaign** "Example — Shadows over Millbrook" | `examples/dungeons/ex-campaign.json` | 4 fights on 3 levels (level 2 has two alternative fights), the party, the NPC folder, difficulty per fight |
+| **Fights** | inside the campaign (`fights`) | level 1 *The cave mouth* (medium); level 2 *Ambush on the road* (hard, with a neutral NPC) or *Wolves in the woods* (hard); level 3 *The Bone Priest* (hard, rest before) |
+| **NPCs** | inside the campaign (`npcs`) | Grik the Boss (Goblin Boss), Captain Vex (Bandit Captain), The Bone Priest (Cult Fanatic), Old Hask (Commoner, neutral) |
+| **Maps** | `examples/maps/ex-map-*.json` | a dark goblin cave (water, rubble, stairs), a lit forest road (trees, brush, a stream with a wooden bridge), a dark ruined chapel (wooden floor, pews, doors, side rooms) |
+| **Characters** (level 3, 5etools Characters format) | `examples/characters/ex-pc-*.json` | Thorin Ashbeard (Dwarf Paladin, Devotion), Lyra Swiftarrow (Wood Elf Ranger, Hunter), Mordai Vex (Tiefling Warlock, Fiend, Pact of the Tome), Wren Tumblefoot (Gnome Bard, Lore) |
+
+They are made by `node tools/make-examples.js`, which also checks that every creature stands on a free square: change it
+to make your own starting set. In a map, each row of `tiles` is a line of squares:
+`.` floor, `,` dirt, `=` wooden floor, `#` wall, `D` door, `~` shallow water, `W` deep water, `r` rubble, `x` brush,
+`s` stairs, `T` tree, `p` pillar/boulder, `c` crate/coffin/low wall; `partySpawns` are the squares where the heroes start.
+
 ## The DM's tools: Maps, Characters, Dungeons
 
 The pages at the top of the tools (`/maps.html`, `/characters.html`, `/dungeons.html`, also linked from the start page)
@@ -159,9 +298,13 @@ brings one of them in (DM or players).
   at the end of their last fight (saved by the game every second). Click a hero for slots, sorcery points and hit dice;
   *Short rest* (pact slots, Second Wind, Favored by the Gods back; then spend hit dice from each hero's card), *Long rest*,
   *Reset to fresh*;
-- the **fights** in order: preview of the map with its creatures, name, map, light, which heroes take part (click a hero
-  to leave them out of that fight); drag ⋮⋮ to change the order; **▷** plays that fight with the party as it is now;
-  in the game, *⌂ Board* goes back, *Next fight ▶* goes on with the next one;
+- the **fights by level**: a dungeon is a list of levels, and each level holds one or more fights in parallel (alternative
+  paths, or rooms the party can clear in any order). Each level has a name, *+ Fight*, and ✕ to remove it when empty;
+  *+ Add a level* at the bottom. Each fight card shows a preview of the map with its creatures, name, map, light,
+  which heroes take part (click a hero to leave them out of that fight) and ✓ *won*; drag ⋮⋮ to move a fight inside
+  its level or to another level; **▷** plays that fight with the party as it is now. A fight won in the game is
+  ticked by itself. In the game, *⌂ Board* goes back, and *Next fight ▶* lets the DM choose among the fights of the same
+  level not won yet and those of the next level;
 - the **NPC folder**: named creatures of this dungeon (a stat block of the bestiary, a name, your own token or the art
   pack's, notes); they are placed in fights like any creature and keep their picture;
 - at the bottom, the **Character manager** (who is in the party, token upload, sheet / edit / create / delete in the
@@ -193,12 +336,25 @@ lib/data.js          5etools data loader with cache
 lib/cs5e/            rules libraries of the 5etools Characters extension
 lib/ws.js            minimal WebSocket implementation
 lib/library.js       the DM's library: maps, dungeons, characters (./library)
+lib/auth.js          DM accounts and login sessions
+public/home.css      start page, DM home (dm.html / dm.js), campaign page for players (join.html / join.js)
 public/              browser client (canvas top-down map); maprender.js draws maps for the game and the editors
+public/touch.js      touch on the map canvases (pan, pinch-zoom, tap, drag) for phones and tablets
 public/maps.*        map editor          public/dungeons.*   dungeon board, managers, fight manager
 lib/dungeon.js       the party's status saved in a dungeon, rests on the board
 public/characters.html + public/cs5e/   character builder: files of the 5etools Characters extension
                      (store-web.js, ui-app-web.js, main-web.js replace its Chrome-only parts)
 scenarios/           scenarios and pre-generated heroes
+examples/            the example campaign, maps and heroes (copied into the library on the first start)
+Dockerfile           the server image (/data volume)       docker-compose.yml   local container on port 3080
+helm/dnd-tactics/    Kubernetes chart (deployment, service, ingress, volume)
+.github/workflows/   release.yml: tag v* → image + chart on GHCR, project page on GitHub Pages
+pages/               the project page published on GitHub Pages (__TAG__ etc. filled in by the workflow)
+worker/              the online session server: Cloudflare Worker + Durable Object (index.js), Node runner (dev.js)
+lib/session.js       a game in progress (views, undo, AI turns, commands): shared by server.js and worker/
+lib/online.js        the DM's side of online games: builds fights, saves the party back; public/online.js in the browser
+tools/build-play.js  builds the players' page of online games
+docs/                release method, screenshots
 ```
 
 The map renderer is isolated in `public/maprender.js` and `public/app.js` (`draw`), so an isometric view can be added later

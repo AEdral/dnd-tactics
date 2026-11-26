@@ -1,0 +1,230 @@
+name: Release
+
+# A tag v* (e.g. v0.16.0) publishes:
+#   1. the container image on GHCR (:v0.16.0, :0.16.0, :latest), amd64 + arm64
+#   2. the Helm chart on GHCR (oci://ghcr.io/<owner>/dnd-tactics/dnd-tactics --version 0.16.0)
+#   3. the online session server on Cloudflare Workers (only when the CLOUDFLARE_* secrets are set: docs/online.md)
+#   4. on GitHub Pages: the project page and the players' page of online games (/play/), for the latest release
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  packages: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  CHART_DIR: helm/dnd-tactics
+  CHART_NAME: dnd-tactics
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set version from tag
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          IMAGE="${{ env.REGISTRY }}/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
+          if ! echo "${VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::The tag ${TAG} is not v + SemVer (e.g. v0.16.0)"; exit 1
+          fi
+          {
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "image=${IMAGE}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check the code
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          if [ "${PKG}" != "${{ steps.meta.outputs.version }}" ]; then
+            echo "::warning::package.json says ${PKG} but the tag is ${{ steps.meta.outputs.tag }}"
+          fi
+          # every JavaScript file must at least parse
+          find server.js lib public tools worker -name '*.js' -print0 | xargs -0 -n1 node --check
+          node -e "for (const f of require('fs').readdirSync('scenarios').filter(f => f.endsWith('.json'))) JSON.parse(require('fs').readFileSync('scenarios/' + f))"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up QEMU (arm64 image)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.title=D&D Tactics
+            org.opencontainers.image.licenses=MIT
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.image }}:latest
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - name: Prepare Helm chart for release
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          IMAGE="${{ steps.meta.outputs.image }}"
+
+          sed -i "s/^version:.*/version: ${VERSION}/" "${{ env.CHART_DIR }}/Chart.yaml"
+          sed -i "s/^appVersion:.*/appVersion: \"${TAG}\"/" "${{ env.CHART_DIR }}/Chart.yaml"
+
+          sed -i "s|^  repository:.*|  repository: ${IMAGE}|" "${{ env.CHART_DIR }}/values.yaml"
+          sed -i "s|^  tag:.*|  tag: ${TAG}|" "${{ env.CHART_DIR }}/values.yaml"
+          sed -i "s|^  pullPolicy:.*|  pullPolicy: Always|" "${{ env.CHART_DIR }}/values.yaml"
+
+      - name: Lint and render Helm chart
+        run: |
+          helm lint "${{ env.CHART_DIR }}"
+          helm template test "${{ env.CHART_DIR }}" > /dev/null
+          helm template test "${{ env.CHART_DIR }}" --set ingress.enabled=true --set persistence.enabled=false > /dev/null
+
+      - name: Package and push Helm chart
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          IMAGE="${{ steps.meta.outputs.image }}"
+
+          helm package "${{ env.CHART_DIR }}"
+          helm push "${{ env.CHART_NAME }}-${VERSION}.tgz" "oci://${IMAGE}"
+
+      - name: Release summary
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          IMAGE="${{ steps.meta.outputs.image }}"
+
+          {
+            echo "### Release ${TAG}"
+            echo ""
+            echo "**Container image** (amd64, arm64)"
+            echo '```'
+            echo "${IMAGE}:${TAG}"
+            echo "${IMAGE}:latest"
+            echo '```'
+            echo '```bash'
+            echo "docker run -d -p 3080:80 -v dnd-tactics-data:/data ${IMAGE}:${TAG}"
+            echo '```'
+            echo ""
+            echo "**Helm chart**"
+            echo '```bash'
+            echo "helm install dnd-tactics oci://${IMAGE}/${{ env.CHART_NAME }} --version ${VERSION}"
+            echo '```'
+            echo ""
+            echo "**GitHub Pages** — project page updated to ${TAG}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sessions:
+    needs: release
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Deploy the session server to Cloudflare Workers
+        id: deploy
+        if: ${{ env.CF_TOKEN != '' }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: deploy
+
+      - name: Summary
+        run: |
+          if [ -z "${CF_TOKEN}" ]; then
+            echo "### Online session server: not deployed" >> "$GITHUB_STEP_SUMMARY"
+            echo "Set the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets (docs/online.md) to deploy it with every release." >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### Online session server deployed"
+              echo ""
+              echo "${{ steps.deploy.outputs.deployment-url }}"
+              echo ""
+              echo "Put this address in the DM app: DM home → menu → Online play → Session server."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  pages:
+    needs: release
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Build the project page for this release
+        run: |
+          TAG="${{ needs.release.outputs.tag }}"
+          VERSION="${{ needs.release.outputs.version }}"
+          IMAGE="${{ needs.release.outputs.image }}"
+          mkdir -p _site
+          cp -r pages/. _site/
+          sed -i \
+            -e "s|__TAG__|${TAG}|g" \
+            -e "s|__VERSION__|${VERSION}|g" \
+            -e "s|__IMAGE__|${IMAGE}|g" \
+            -e "s|__CHART__|oci://${IMAGE}/${{ env.CHART_NAME }}|g" \
+            -e "s|__REPO__|${{ github.repository }}|g" \
+            -e "s|__DATE__|$(date -u +%Y-%m-%d)|g" \
+            _site/index.html
+          # the players' page of online games: the game client, served from GitHub Pages
+          node tools/build-play.js _site/play
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v6
+        with:
+          enablement: true
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

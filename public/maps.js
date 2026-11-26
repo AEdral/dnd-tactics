@@ -4,7 +4,7 @@
 	const {h, $, fill, uid, api, toast, nav} = UI;
 	$("#nav").replaceWith(nav("Maps"));
 	const back = new URLSearchParams(location.search).get("back");
-	if (back && back.startsWith("/")) document.querySelector(".nav").append(h("a", {class: "nav__a nav__back", href: back}, "← Back to the dungeon"));
+	if (back && back.startsWith("/")) document.querySelector(".nav").append(h("a", {class: "nav__a nav__back", href: back}, "← Back"));
 
 	const cv = $("#cv"); const ctx = cv.getContext("2d");
 	let maps = []; let map = null; let dirty = false;
@@ -216,6 +216,8 @@
 		if (ed.drag && !ed.drag.pan) renderTools();
 		ed.drag = null; draw();
 	});
+	DTTouch.attach(cv, {view: () => view, redraw: () => draw(), oneFinger: "mouse", minS: 6, maxS: 120});
+	if (DTTouch.isTouch()) $("#hint").textContent = "One finger: paint · two fingers: pan and zoom";
 	cv.addEventListener("wheel", e => {
 		e.preventDefault(); if (!map) return;
 		const r = cv.getBoundingClientRect(); const mx = e.clientX - r.left; const my = e.clientY - r.top;

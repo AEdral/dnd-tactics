@@ -22,38 +22,58 @@
 	/* ====================== lobby ====================== */
 
 	const params = new URLSearchParams(location.search);
+	// playing online: the game runs on the session server (Cloudflare); the DM's app is this server, the players use
+	// the page on GitHub Pages (window.DT_PLAY). Links: DM /?online=<id>&dm=<key>&srv=<server>&dungeon=<id>,
+	// players …/play/?srv=<server>&s=<id>&k=<invite>
+	const ONLINE = params.get("srv") && (params.get("online") || params.get("s")) ? {server: params.get("srv").replace(/\/+$/, ""), id: params.get("online") || params.get("s"),
+		dmKey: params.get("dm") || null, invite: params.get("k") || null, dungeon: params.get("dungeon") || null} : null;
+	const PLAY = !!window.DT_PLAY;
 	const store = {
 		get: k => { try { return JSON.parse(localStorage.getItem(`dndt:${k}`)); } catch (e) { return null; } },
 		set: (k, v) => { try { localStorage.setItem(`dndt:${k}`, JSON.stringify(v)); } catch (e) { /* private mode */ } },
 	};
-	let scenarios = [];
-	fetch("/api/scenarios").then(r => r.json()).then(list => {
-		scenarios = list;
-		$("#scenario").append(...list.map(s => h("option", {value: s.id}, `${s.name} (level ${s.level})`)));
-		const show = () => { $("#scDesc").textContent = scenarios.find(s => s.id === $("#scenario").value)?.description || ""; };
-		$("#scenario").onchange = show; show();
-	});
-	$("#joinName").value = store.get("name") || "";
-	if (params.get("room")) $("#joinCode").value = params.get("room");
-	fetch("/api/lib/dungeons").then(r => r.json()).then(list => {
-		if (!list.length) return;
-		$("#dungeonSel").replaceChildren(...list.map(d => h("option", {value: d.id}, `${d.name} (${(d.fights || []).length} fights)`)));
-		$("#createDg").disabled = false;
+	// Dungeon Master: log in with a user name and password, or create an account
+	let dmTab = "login"; let me0 = {};
+	const setTab = t => {
+		dmTab = t;
+		document.querySelectorAll("#dmTabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+		$("#dmPw2Field").classList.toggle("hidden", t !== "register");
+		$("#dmPwLabel").textContent = t === "register" ? "Password (at least 6 characters)" : "Password";
+		$("#dmPw").autocomplete = t === "register" ? "new-password" : "current-password";
+		$("#dmGo").textContent = t === "register" ? "Create the account" : "Log in as DM";
+		$("#dmErr").textContent = "";
+	};
+	document.querySelectorAll("#dmTabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+	fetch("/api/me").then(r => r.json()).then(m => {
+		me0 = m;
+		if (m.dm) {
+			$("#dmText").textContent = `You are logged in as ${m.user}.`;
+			$("#dmTabs").classList.add("hidden"); $("#dmFields").classList.add("hidden"); $("#dmGo").textContent = "Open the DM home →";
+		} else if (!m.accounts) { setTab("register"); $("#dmText").textContent = "First time on this server: create your DM account (players never need one)."; }
+		if (!m.dm && !m.signup) $("#dmTabs").classList.add("hidden");
+		if (params.get("login") === "dm" && !m.dm) $("#dmUser").focus();
 	}).catch(() => {});
-	$("#createDg").onclick = async () => {
-		const r = await fetch("/api/rooms", {method: "POST", body: JSON.stringify({dungeon: $("#dungeonSel").value})});
-		if (!r.ok) { $("#lobbyErr").textContent = await r.text(); return; }
-		const j = await r.json();
-		store.set(`dm:${j.code}`, j.dmKey);
-		history.replaceState(null, "", `/?room=${j.code}&dm=${j.dmKey}`);
-		connect(j.code, "dm", j.dmKey, "DM");
+	$("#dmForm").onsubmit = async e => {
+		e.preventDefault();
+		const next = params.get("next") && params.get("next").startsWith("/") ? params.get("next") : "/dm.html";
+		if (!me0.dm) {
+			if (dmTab === "register" && $("#dmPw").value !== $("#dmPw2").value) { $("#dmErr").textContent = "The two passwords are different"; return; }
+			const r = await fetch(`/api/dm/${dmTab === "register" ? "register" : "login"}`, {method: "POST", body: JSON.stringify({user: $("#dmUser").value, password: $("#dmPw").value})});
+			if (!r.ok) { $("#dmErr").textContent = (await r.json().catch(() => ({}))).error || "Login failed"; $("#dmPw").select(); return; }
+		}
+		location.href = next;
 	};
-	$("#create").onclick = async () => {
-		const r = await fetch("/api/rooms", {method: "POST", body: JSON.stringify({scenario: $("#scenario").value})}).then(x => x.json());
-		store.set(`dm:${r.code}`, r.dmKey);
-		history.replaceState(null, "", `/?room=${r.code}&dm=${r.dmKey}`);
-		connect(r.code, "dm", r.dmKey, "DM");
+	// Join a campaign: the link (…/join/<id>) or just its code
+	$("#joinForm").onsubmit = e => {
+		e.preventDefault();
+		const v = $("#campLink").value.trim();
+		const m = v.match(/\/join\/([A-Za-z0-9_-]+)(?:\/([A-Za-z0-9_-]+))?/);
+		if (!m) { $("#joinErr").textContent = "Paste the campaign link your DM sent you"; return; }
+		location.href = `/join/${m[1]}${m[2] ? `/${m[2]}` : ""}`;
 	};
+	$("#codeToggle").onclick = () => $("#codeBox").classList.toggle("hidden");
+	$("#joinName").value = store.get("name") || "";
+	if (params.get("room")) { $("#joinCode").value = params.get("room"); $("#codeBox").classList.remove("hidden"); }
 	$("#join").onclick = () => {
 		const name = $("#joinName").value.trim() || "Player";
 		store.set("name", name);
@@ -69,17 +89,58 @@
 	function connect (room, role, dmKey, name) {
 		conn = {room, dmKey};
 		const pid = store.get(`pid:${room}`);
-		ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`);
-		ws.onopen = () => { retry = 0; ws.send(JSON.stringify({t: "hello", room, role, dmKey, name, playerId: pid})); };
+		ws = new WebSocket(ONLINE ? `${ONLINE.server.replace(/^http/, "ws")}/s/${ONLINE.id}/ws` : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`);
+		const invite = ONLINE ? ONLINE.invite : params.get("campaign") ? (store.get(`campaign:${params.get("campaign")}`) || {}).key : undefined;
+		ws.onopen = () => { retry = 0; ws.send(JSON.stringify({t: "hello", room, role, dmKey, name, playerId: pid, invite})); };
 		ws.onmessage = ev => {
+			if (ev.data === "pong") return;
 			const m = JSON.parse(ev.data);
 			if (m.t === "welcome") { store.set(`pid:${room}`, m.playerId); $("#lobby").classList.add("hidden"); $("#game").classList.remove("hidden"); resize(); }
 			else if (m.t === "error") { toast(m.msg); if (!S) $("#lobbyErr").textContent = m.msg; }
 			else if (m.t === "state") onState(m);
+			else if (m.t === "kicked") {
+				// the DM made a new invite link: this player is out until they come back with it
+				ws.onclose = null; S = null;
+				try { const k = `dndt:campaign:${m.campaign}`; const c = JSON.parse(localStorage.getItem(k) || "{}"); delete c.key; localStorage.setItem(k, JSON.stringify(c)); } catch (e) { /* private mode */ }
+				$("#game").classList.add("hidden"); $("#lobby").classList.remove("hidden");
+				document.querySelector("#lobby .landing__in").replaceChildren(h("div", {class: "camp", style: "max-width:520px;margin:0 auto;text-align:center;align-items:center"},
+					h("h1", null, "You are out of this campaign"),
+					h("p", {class: "muted"}, "The DM made a new invite link, so the old one doesn't work any more. If you should be playing, ask the DM for the new link."),
+					PLAY ? null : h("a", {class: "bigbtn", href: "/"}, "← Home")));
+			}
+			else if (m.t === "ended") {
+				// the online session is over (the DM ended it, or nobody used it for hours)
+				ws.onclose = null; S = null;
+				$("#game").classList.add("hidden"); $("#lobby").classList.remove("hidden");
+				document.querySelector("#lobby .landing__in").replaceChildren(h("div", {class: "camp", style: "max-width:520px;margin:0 auto;text-align:center;align-items:center"},
+					h("h1", null, "The online session is over"),
+					h("p", {class: "muted"}, m.why === "expired" ? "Nobody played for a long time, so the session was closed." : "The DM ended the session. Thanks for playing!"),
+					!PLAY && ONLINE?.dungeon ? h("a", {class: "bigbtn", href: `/dungeons.html?dungeon=${encodeURIComponent(ONLINE.dungeon)}`}, "← Campaign board") : null));
+			}
+			else if (m.t === "moved") {
+				// the campaign went on to another fight: follow it with the same name and hero
+				toast("The DM started another fight: joining it…");
+				const q = new URLSearchParams(location.search); q.set("room", m.room);
+				history.replaceState(null, "", `/?${q}`);
+				try { ws.onclose = null; ws.close(); } catch (e) { /* gone */ }
+				S = null; claimed.clear(); connect(m.room, role, dmKey, name);
+			}
 		};
 		ws.onclose = () => { if (S) { toast("Connection lost, reconnecting…"); setTimeout(() => connect(room, role, dmKey, name), Math.min(5000, 500 * ++retry)); } };
 	}
-	const send = obj => ws?.readyState === 1 && ws.send(JSON.stringify(obj));
+	// online, what needs the DM's app (5etools data, library, art pack) is done here and sent to the session as a new state
+	const ONLINE_OPS = new Set(["spawn", "import", "nextFight", "reset"]);
+	const send = obj => {
+		if (ONLINE && me?.role === "dm" && ONLINE_OPS.has(obj.t)) { onlineOp(obj); return true; }
+		return ws?.readyState === 1 && ws.send(JSON.stringify(obj));
+	};
+	async function onlineOp (obj) {
+		toast(obj.t === "nextFight" ? "Preparing the next fight…" : obj.t === "reset" ? "Restarting the fight…" : "Working…");
+		try { await DTOnline.op(ONLINE, {...obj, op: obj.t, dungeon: ONLINE.dungeon}); }
+		catch (e) { toast(e.message); }
+	}
+	// keep-alive: the session server answers without waking up
+	if (ONLINE) setInterval(() => { if (ws?.readyState === 1) ws.send("ping"); }, 30000);
 	const cmd = c => send({t: "cmd", cmd: {uid: S.current, ...c}});
 	const dmCmd = c => send({t: "cmd", cmd: {t: "dm", ...c}});
 
@@ -88,12 +149,14 @@
 
 	/* ====================== state ====================== */
 
+	let abFilter = null; // the pill chosen in the action bar: "move" | "action" | "bonus" | "reaction"
 	let mode = null; // {kind: "attack"|"spell"|"special"|"help", ...}
 	let selected = null; let hover = null; let lastLog = -1;
 	const anim = new Map(); // uid -> {x, y} displayed position
 	const floaters = [];
 
 	let mapKey = null;
+	const claimed = new Set();
 	function onState (m) {
 		const first = !S;
 		const prevCur = S?.current;
@@ -101,9 +164,17 @@
 		window.__dt = {S: m, view: () => view, walks: () => walks, anim: () => anim, send}; // handy for debugging and tests
 		// a new map (next fight of a dungeon, reset): fit and redraw it
 		const mk = `${S.map.w}x${S.map.h}|${S.map.tiles.join("")}|${JSON.stringify(S.map.props || [])}|${S.scenario?.theme}`;
+		if (S.mapArt && !window.DTMapArt) window.DTMapArt = S.mapArt;   // an online game brings its map textures
 		if (first || mk !== mapKey) { mapKey = mk; if (!first) { anim.clear(); visCache = {key: null, set: null}; } fitView(); buildMapLayer(); }
-		if (prevCur !== S.current) mode = null;
+		syncSoon();
+		if (prevCur !== S.current) { mode = null; abFilter = null; if (!first && S.phase === "combat" && iControl()) closeDrawers(); }
 		if (mode && !S.options) mode = null;
+		// joined from a campaign: take control of my hero as soon as it is on the map
+		const camp = params.get("campaign") && store.get(`campaign:${params.get("campaign")}`);
+		if (camp?.charId && me.role !== "dm") {
+			const mine = S.units.find(u => u.libraryId === camp.charId && u.side === "party");
+			if (mine && !mine.owner && !claimed.has(mine.id)) { claimed.add(mine.id); send({t: "claim", uid: mine.id}); }
+		}
 		// floating numbers from the new log lines
 		for (const l of S.log) {
 			if (l.i <= lastLog) continue;
@@ -131,27 +202,29 @@
 		const dm = me.role === "dm";
 		$("#scName").textContent = S.scenario.name; $("#dgInfo").textContent = "";
 		$("#roundInfo").textContent = S.phase === "combat" ? `· Round ${S.round}` : S.phase === "ended" ? (S.winner === "party" ? "· Victory" : "· Defeat") : "· Setup";
-		$("#roomInfo").textContent = `Game ${S.room} · ${dm ? "DM" : me.name}`;
-		$("#dmTools").classList.toggle("hidden", !dm);
+		$("#roomInfo").textContent = `${ONLINE ? "Online game" : `Game ${S.room}`} · ${dm ? "DM" : me.name}`;
+		$("#btnNewLink").classList.toggle("hidden", !(ONLINE && dm)); $("#btnEndOnline").classList.toggle("hidden", !(ONLINE && dm));
+		$("#dmTools").classList.toggle("hidden", !dm); $("#dmQuick").classList.toggle("hidden", !dm);
 		$("#btnStart").classList.toggle("hidden", S.phase !== "setup");
 		// dungeon: fight n of m, rests between fights, next fight
 		const dg = S.dungeon;
-		$("#dgTools").classList.toggle("hidden", !dg || !dm);
+		$("#dgTools").classList.toggle("hidden", !dg || !dm); $("#btnNext").classList.toggle("hidden", !dg || !dm);
 		if (dg) {
 			$("#scName").textContent = `${dg.name} · ${dg.fight}`;
-			$("#dgInfo").textContent = `Fight ${dg.index + 1}/${dg.count}`;
+			$("#dgInfo").textContent = `Level ${dg.level || dg.index + 1}${dg.levels ? `/${dg.levels}` : ""}${dg.levelName ? ` · ${dg.levelName}` : ""}`;
 			$("#dgBoard").href = `/dungeons.html?dungeon=${encodeURIComponent(dg.id)}`;
 			const calm = S.phase !== "combat";
 			$("#btnShort").disabled = !calm || S.rest?.kind === "short"; $("#btnLong").disabled = !calm;
 			$("#btnEndRest").classList.toggle("hidden", !S.rest);
-			$("#btnNext").disabled = dg.index + 1 >= dg.count;
-			$("#btnNext").textContent = dg.index + 1 >= dg.count ? "Last fight" : "Next fight ▶";
+			$("#btnNext").disabled = false; $("#btnNext").textContent = "Next fight ▶";
 		}
 		$("#btnPause").textContent = S.paused ? "Resume AI" : "Pause AI";
 		$("#btnPause").classList.toggle("btn--on", S.paused);
+		$("#btnConfirm").classList.toggle("btn--on", !!S.confirm); $("#btnConfirm").textContent = S.confirm ? "Confirm turns: on" : "Confirm turns";
 		document.querySelectorAll("[data-undo]").forEach(b => { const n = Number(b.dataset.undo); b.disabled = !S.undo || S.undo.length <= n; const hst = S.undo?.[n]; b.title = hst ? `Back to the start of ${hst.name}'s turn (round ${hst.round})` : "Nothing to undo"; });
 		const c = cur();
-		$("#turnBanner").textContent = S.phase === "combat" && c ? `${c.name}'s turn${c.auto && !S.paused ? " (auto)" : c.owner === me.id ? " — your turn!" : ""}` : S.phase === "ended" ? (S.winner === "party" ? "Victory!" : "The party has fallen") : "Waiting for the DM to start the combat";
+		$("#turnBanner").textContent = S.phase === "combat" && c && S.awaiting === c.id ? `${c.name} has finished — ${dm ? "End turn when you're ready" : "the DM is telling what happens…"}` :
+			S.phase === "combat" && c ? `${c.name}'s turn${c.auto && !S.paused ? " (auto)" : c.owner === me.id ? " — your turn!" : ""}` : S.phase === "ended" ? (S.winner === "party" ? "Victory!" : "The party has fallen") : "Waiting for the DM to start the combat";
 		renderOrder(); renderActions(); renderInfo(); renderLog();
 		hintText();
 	}
@@ -161,13 +234,32 @@
 		return h("div", null, h("div", {class: "bar"}, h("i", {style: `width:${Math.max(0, 100 * u.hp / u.maxHp)}%;background:${u.hp / u.maxHp < .35 ? "var(--red)" : u.hp / u.maxHp < .7 ? "var(--gold)" : "var(--green)"}`})));
 	}
 
+	/* turn order: tokens over the map (translucent bar), name under each; a click selects */
+	const picOf = u => u.token?.url || (typeof u.token === "string" ? u.token : null) || u.portrait || null;
+	function tokenPic (u, cls = "") {
+		const src = picOf(u);
+		return src ? h("img", {class: `pic ${cls}`, src, alt: "", draggable: false}) : h("span", {class: `pic pic--ph ${cls}`}, (u.name || "?")[0]);
+	}
+	const statusOf = u => u.dead ? "dead" : u.hp != null ? (u.hp <= 0 ? "down" : u.hp <= u.maxHp / 2 ? "bloodied" : "healthy") : (u.status || "healthy");
+	let lastCurShown = null;
 	function renderOrder () {
 		const list = S.phase === "setup" ? S.units : S.order.map(unitById).filter(Boolean);
-		$("#order").replaceChildren(...list.map(u => h("div", {class: `ord side-${u.side} ${u.id === S.current ? "ord--cur" : ""} ${u.dead ? "ord--dead" : ""}`, on: {click: () => { selected = u.id; renderInfo(); draw(); }}},
-			h("div", {class: "ord__ini"}, u.initiative ?? "–"),
-			h("div", null, h("div", {class: "ord__name"}, u.name), h("div", {class: "ord__sub"}, u.hp != null ? `${u.hp}/${u.maxHp} HP · AC ${u.ac}` : `AC ?`, u.ownerName ? ` · ${u.ownerName}` : ""), hpBar(u)),
-			h("div", null, u.auto ? h("span", {class: "tag tag--auto", title: "Automatic"}, "auto") : null,
-				u.side === "party" && !u.owner && me.role !== "dm" && !u.dead ? h("button", {class: "btn btn--sm", on: {click: e => { e.stopPropagation(); send({t: "claim", uid: u.id}); }}}, "Play") : null))));
+		const sel = unitById(selected);
+		rc($("#order"), list.map(u => {
+			const pct = u.hp != null ? Math.max(0, u.hp / u.maxHp) : null;
+			return h("button", {class: `tb side-${u.side} ${u.id === S.current && S.phase === "combat" ? "tb--cur" : ""} ${sel?.id === u.id ? "tb--sel" : ""} ${u.dead || statusOf(u) === "down" ? "tb--down" : ""}`,
+				"data-uid": u.id, title: `${u.name}${u.initiative != null ? ` · initiative ${u.initiative}` : ""}${u.ownerName ? ` · ${u.ownerName}` : ""}${u.auto ? " · automatic" : ""}`,
+				on: {click: () => { selected = u.id; spawning = false; renderInfo(); renderOrder(); draw(); showDetails(true); }}},
+				h("span", {class: "tb__pic"}, tokenPic(u), u.initiative != null && S.phase !== "setup" ? h("span", {class: "tb__ini"}, u.initiative) : null, u.owner === me.id ? h("span", {class: "tb__me", title: "Your hero"}, "★") : null),
+				h("span", {class: "tb__bar"}, h("i", {style: `width:${pct != null ? pct * 100 : ({healthy: 100, bloodied: 45, down: 0, dead: 0})[statusOf(u)]}%;background:${pct != null ? (pct < .35 ? "var(--red)" : pct < .7 ? "var(--gold)" : "var(--green)") : ({healthy: "var(--green)", bloodied: "var(--gold)"})[statusOf(u)] || "var(--red)"}`})),
+				h("span", {class: "tb__name"}, u.name));
+		}));
+		// keep the creature whose turn it is in view
+		if (S.current !== lastCurShown) {
+			lastCurShown = S.current;
+			const el = $(`#order [data-uid="${S.current}"]`);
+			if (el) el.scrollIntoView({inline: "center", block: "nearest", behavior: "smooth"});
+		}
 	}
 
 	const slotName = (u, k) => k === "free" ? "Free" : k === "pact" ? `Pact (${ord(u.slots.pact.level)})` : ord(Number(k));
@@ -232,88 +324,165 @@
 			sp.supported ? null : h("div", {class: "small muted"}, "No automation for this spell: the DM resolves its effect."));
 	}
 
+	/* the action bar at the bottom: who acts and what is left (the pills filter the bar), then the groups of actions */
 	function renderActions () {
 		const box = $("#actions");
 		const c = cur();
-		if (!c || S.phase !== "combat") { rc(box, h("h3", null, S.phase === "setup" ? "Setup" : "Combat over"), h("p", {class: "muted small"}, S.phase === "setup" ? (me.role === "dm" ? "Drag tokens to place them, set which creatures are automatic, then Start combat. Players join with the player link." : "Pick a hero with “Play” or import your own character (JSON exported from 5etools Characters).") : "Use Reset to play again.")); return; }
+		const cast = $("#castbox");
+		if (mode?.kind !== "spell") cast.classList.add("hidden");
+		const idle = (title, txt, u) => { box.classList.add("abar--idle"); rc(box, h("div", {class: "abar__who"}, h("div", {class: "abar__name"}, u ? tokenPic(u, "pic--sm") : null, h("h3", null, title)), h("p", {class: "muted small"}, txt))); };
+		if (!c || S.phase !== "combat") {
+			return idle(S.phase === "setup" ? "Setup" : "Combat over", S.phase === "setup" ? (me.role === "dm" ? "Drag tokens to place them, set which creatures are automatic, then Start combat. Players join with the player link." : "Select your hero on the map or in the turn order, then “Play this hero” in its details.") : "Use Reset to play again.");
+		}
 		const o = S.options;
-		if (!iControl() || !o) { rc(box, h("h3", null, c.name), h("p", {class: "muted small"}, c.auto ? "Acting automatically…" : `Waiting for ${c.ownerName || "the DM"}.`)); return; }
+		if (!iControl() || !o) return idle(c.name, S.awaiting === c.id ? "Has finished its turn: the DM is telling what happens…" : c.auto && !S.paused ? "Acting automatically…" : `Waiting for ${c.ownerName || "the DM"}.`, c);
+		// "confirm turns": the automatic creature has acted and waits for the DM; what it did, to narrate it
+		if (S.awaiting === c.id) {
+			box.classList.remove("abar--idle");
+			let from = -1;
+			for (let i = S.log.length - 1; i >= 0; i--) if (S.log[i].kind === "turn" && /^— /.test(S.log[i].text || "")) { from = i; break; }
+			const lines = logGroups(S.log.slice(from + 1).filter(l => l.text && !/ has finished: the DM ends the turn\.$/.test(l.text)));
+			rc(box,
+				h("div", {class: "abar__who"},
+					h("div", {class: "abar__name"}, tokenPic(c, "pic--sm"), h("h3", null, c.name)),
+					h("div", {class: "abar__wait"}, "Has finished its turn. Read what happened, tell the table, then end the turn."),
+					h("button", {class: "btn btn--primary endturn endturn--go", on: {click: () => { mode = null; cmd({t: "end"}); }}}, "End turn ▶")),
+				h("div", {class: "abar__groups"}, h("div", {class: "agrp agrp--story"}, h("div", {class: "agrp__t"}, `What ${c.name} did`),
+					lines.length ? h("div", {class: "story log"}, lines.map(logEntry)) : h("p", {class: "small muted"}, "Nothing: it waited."))));
+			return;
+		}
+		box.classList.remove("abar--idle");
 		const b = S.budget;
-		const pill = (on, txt) => h("span", {class: `pill ${on ? "pill--on" : "pill--off"}`}, txt);
 		const sel = (k, id) => mode && mode.kind === k && mode.id === id ? "abtn--sel" : "";
-		// only what can still be done this turn: once the action is spent, bonus actions (and what else is left) remain
-		const atkOk = b.action || b.attacksLeft > 0;
-		const atk = !atkOk ? [] : o.attacks.map(a => h("button", {class: `abtn ${sel("attack", a.id)}`, disabled: !(b.action || b.attacksLeft > 0), on: {click: () => setMode({kind: "attack", id: a.id, targets: a.targets})}},
-			a.name, h("small", null, `${fmt(a.toHit)} · ${a.damage}`)));
-		const slotTxt = Object.entries(c.slots || {}).filter(([, s]) => s.max).map(([k, s]) => h("span", null, slotName(c, k), " ", h("b", null, `${s.max - s.used}/${s.max}`), "  "));
-		const spellsByLvl = {};
-		for (const sp of o.spells) if (sp.enabled || mode?.id === sp.key) (spellsByLvl[sp.level] = spellsByLvl[sp.level] || []).push(sp);
-		const spells = Object.entries(spellsByLvl).map(([lvl, list]) => h("div", {class: "grp"}, h("div", {class: "grp__t"}, Number(lvl) ? `${ord(Number(lvl))} level` : "Cantrips"),
-			h("div", {class: "abtns"}, list.map(sp => h("button", {class: `abtn abtn--spell ${sel("spell", sp.key)}`, disabled: !sp.enabled, title: sp.time === "reaction" ? "Reaction: set it in Reactions below" : sp.supported ? "" : "No automation: the DM resolves the effect",
+		// every button says what it costs: the pills show only those
+		const items = []; // {g: group, el, tags: [...]}
+		const add = (g, tags, el) => items.push({g, el, tags: [].concat(tags)});
+		if (b.action || b.attacksLeft > 0) for (const a of o.attacks) add("Attacks", "action", h("button", {class: `abtn ${sel("attack", a.id)}`, on: {click: () => setMode({kind: "attack", id: a.id, targets: a.targets})}}, a.name, h("small", null, `${fmt(a.toHit)} · ${a.damage}`)));
+		if (o.basic.haste) {
+			for (const a of o.attacks) add("Haste action", "action", h("button", {class: `abtn ${sel("hasteAttack", a.id)}`, on: {click: () => setMode({kind: "hasteAttack", id: a.id, targets: a.targets})}}, a.name, h("small", null, `${fmt(a.toHit)} · haste`)));
+			add("Haste action", ["action", "move"], h("button", {class: "abtn", on: {click: () => cmd({t: "dash", haste: true})}}, "Dash", h("small", null, "haste")));
+			add("Haste action", ["action", "move"], h("button", {class: "abtn", on: {click: () => cmd({t: "disengage", haste: true})}}, "Disengage", h("small", null, "haste")));
+		}
+		for (const su of o.sustained.filter(x => x.enabled)) add("Ongoing spells", su.time === "action" ? "action" : "bonus", h("button", {class: `abtn abtn--spell ${sel("sustain", su.id)}`, on: {click: () => setMode({kind: "sustain", id: su.id, targets: su.targets})}}, su.name, h("small", null, su.time === "action" ? "action" : "bonus action")));
+		for (const sp of o.spells) {
+			const g = sp.level ? `${ord(sp.level)} level` : "Cantrips";
+			if (sp.time === "reaction") { add("Reactions", "reaction", h("span", {class: "abtn abtn--spell abtn--info", title: "Cast automatically when it applies: set it below"}, sp.name, h("small", null, "reaction"))); continue; }
+			if (!(sp.enabled || mode?.id === sp.key)) continue;
+			const tag = sp.quickOnly || sp.time === "bonus" ? "bonus" : "action";
+			add(g, tag, h("button", {class: `abtn abtn--spell ${sel("spell", sp.key)}`, title: sp.supported ? "" : "No automation: the DM resolves the effect",
 				on: {click: () => setMode({kind: "spell", id: sp.key, sp, targets: sp.targets, chosen: [], meta: sp.quickOnly ? ["quickened"] : [], slot: sp.free ? "free" : sp.slots[0]?.key || null})}},
-				sp.name, h("small", null, [sp.time === "bonus" ? "bonus" : sp.time, sp.range ? `${sp.range} ft.` : sp.area ? "self" : "", sp.area ? `${sp.area.size}-ft ${sp.area.shape}` : "", sp.concentration ? "C" : "", sp.free ? `free ×${sp.free}` : "", sp.supported ? "" : "manual"].filter(Boolean).join(" · ")))))));
-		const specialsOk = o.specials.filter(sp => sp.enabled);
-		const specials = specialsOk.length ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, "Special"), h("div", {class: "abtns"}, specialsOk.map(sp => h("button", {class: `abtn ${sel("special", sp.id)}`, disabled: !sp.enabled || !sp.ready,
-			on: {click: () => setMode({kind: "special", id: sp.id, sp, targets: sp.targets})}}, sp.name, h("small", null, [sp.dc ? `DC ${sp.dc} ${sp.save?.toUpperCase()}` : "", sp.damage, sp.ready ? "" : "recharging"].filter(Boolean).join(" · ")))))) : null;
-		const sustOk = o.sustained.filter(su => su.enabled);
-		const sustained = sustOk.length ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, "Ongoing spells"), h("div", {class: "abtns"}, sustOk.map(su => h("button", {class: `abtn abtn--spell ${sel("sustain", su.id)}`, disabled: !su.enabled,
-			on: {click: () => setMode({kind: "sustain", id: su.id, targets: su.targets})}}, su.name, h("small", null, "bonus action"))))) : null;
+				sp.name, h("small", null, [sp.quickOnly ? "bonus (quickened)" : sp.time === "bonus" ? "bonus" : sp.time, sp.range ? `${sp.range} ft.` : sp.area ? "self" : "", sp.area ? `${sp.area.size}-ft ${sp.area.shape}` : "", sp.concentration ? "C" : "", sp.free ? `free ×${sp.free}` : "", sp.supported ? "" : "manual"].filter(Boolean).join(" · "))));
+		}
+		for (const sp of o.specials.filter(x => x.enabled)) add("Special", "action", h("button", {class: `abtn ${sel("special", sp.id)}`, disabled: !sp.ready, on: {click: () => setMode({kind: "special", id: sp.id, sp, targets: sp.targets})}},
+			sp.name, h("small", null, [sp.dc ? `DC ${sp.dc} ${sp.save?.toUpperCase()}` : "", sp.damage, sp.ready ? "" : "recharging"].filter(Boolean).join(" · "))));
 		const B = o.basic;
-		const basicBtns = [
-			B.dash ? h("button", {class: "abtn", on: {click: () => cmd({t: "dash"})}}, "Dash") : null,
-			B.disengage ? h("button", {class: "abtn", on: {click: () => cmd({t: "disengage"})}}, "Disengage") : null,
-			B.dodge ? h("button", {class: "abtn", on: {click: () => cmd({t: "dodge"})}}, "Dodge") : null,
-			B.help ? h("button", {class: `abtn ${sel("help", "help")}`, on: {click: () => setMode({kind: "help", id: "help", step: 1})}}, "Help") : null,
-			B.shake ? h("button", {class: `abtn ${sel("shake", "shake")}`, on: {click: () => setMode({kind: "shake", id: "shake"})}}, "Shake awake") : null,
-			B.bonusDash ? h("button", {class: "abtn", on: {click: () => cmd({t: "dash", bonus: true})}}, "Dash", h("small", null, "bonus action")) : null,
-			B.bonusDisengage ? h("button", {class: "abtn", on: {click: () => cmd({t: "disengage", bonus: true})}}, "Disengage", h("small", null, "bonus action")) : null,
-			B.secondWind ? h("button", {class: "abtn", on: {click: () => cmd({t: "secondWind"})}}, "Second Wind", h("small", null, "bonus action")) : null,
-			B.feline ? h("button", {class: "abtn", on: {click: () => cmd({t: "feline"})}}, "Feline Agility", h("small", null, "double speed this turn")) : null,
-			B.stand ? h("button", {class: "abtn", on: {click: () => cmd({t: "stand"})}}, "Stand up", h("small", null, "half movement")) : null,
-			B.escape ? h("button", {class: "abtn", on: {click: () => cmd({t: "escape"})}}, "Escape grapple") : null].filter(Boolean);
-		const basic = h("div", {class: "abtns"}, basicBtns);
-		const haste = B.haste ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, "Haste action (one weapon attack, Dash, Disengage)"), h("div", {class: "abtns"},
-			o.attacks.map(a => h("button", {class: `abtn ${sel("hasteAttack", a.id)}`, on: {click: () => setMode({kind: "hasteAttack", id: a.id, targets: a.targets})}}, a.name, h("small", null, fmt(a.toHit)))),
-			h("button", {class: "abtn", on: {click: () => cmd({t: "dash", haste: true})}}, "Dash"),
-			h("button", {class: "abtn", on: {click: () => cmd({t: "disengage", haste: true})}}, "Disengage"))) : null;
-		const font = B.font && b.bonus && o.sorcery ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, `Font of Magic · ${o.sorcery.left}/${o.sorcery.max} sorcery points · bonus action`), h("div", {class: "abtns"},
-			Object.entries(c.slots || {}).filter(([k, s]) => s.used < s.max && k !== "pact").map(([k]) => h("button", {class: "abtn", on: {click: () => cmd({t: "font", mode: "toPoints", slot: k})}}, `${ord(Number(k))} slot → ${k} SP`)),
-			[[1, 2], [2, 3], [3, 5], [4, 6], [5, 7]].filter(([, cst]) => o.sorcery.left >= cst).map(([lv, cst]) => h("button", {class: "abtn", on: {click: () => cmd({t: "font", mode: "toSlot", level: lv})}}, `${cst} SP → ${ord(lv)} slot`)))) : null;
+		const basic = (on, tags, label, sub, fn, k) => { if (on) add("Actions", tags, h("button", {class: `abtn ${k ? sel(k, k) : ""}`, on: {click: fn}}, label, sub ? h("small", null, sub) : null)); };
+		basic(B.dash, ["action", "move"], "Dash", "", () => cmd({t: "dash"}));
+		basic(B.disengage, ["action", "move"], "Disengage", "", () => cmd({t: "disengage"}));
+		basic(B.dodge, "action", "Dodge", "", () => cmd({t: "dodge"}));
+		basic(B.help, "action", "Help", "", () => setMode({kind: "help", id: "help", step: 1}), "help");
+		basic(B.shake, "action", "Shake awake", "", () => setMode({kind: "shake", id: "shake"}), "shake");
+		basic(B.escape, "action", "Escape grapple", "", () => cmd({t: "escape"}));
+		basic(B.bonusDash, ["bonus", "move"], "Dash", "bonus action", () => cmd({t: "dash", bonus: true}));
+		basic(B.bonusDisengage, ["bonus", "move"], "Disengage", "bonus action", () => cmd({t: "disengage", bonus: true}));
+		basic(B.secondWind, "bonus", "Second Wind", "bonus action", () => cmd({t: "secondWind"}));
+		basic(B.feline, "move", "Feline Agility", "double speed this turn", () => cmd({t: "feline"}));
+		basic(B.stand, "move", "Stand up", "half movement", () => cmd({t: "stand"}));
+		if (B.font && b.bonus && o.sorcery) {
+			for (const [k] of Object.entries(c.slots || {}).filter(([k2, s2]) => s2.used < s2.max && k2 !== "pact")) add("Font of Magic", "bonus", h("button", {class: "abtn", on: {click: () => cmd({t: "font", mode: "toPoints", slot: k})}}, `${ord(Number(k))} slot → ${k} SP`, h("small", null, "bonus action")));
+			for (const [lv, cst] of [[1, 2], [2, 3], [3, 5], [4, 6], [5, 7]].filter(([, x]) => o.sorcery.left >= x)) add("Font of Magic", "bonus", h("button", {class: "abtn", on: {click: () => cmd({t: "font", mode: "toSlot", level: lv})}}, `${cst} SP → ${ord(lv)} slot`, h("small", null, "bonus action")));
+		}
+		const actionLeft = b.action || b.attacksLeft > 0;
+		const filters = [["move", b.move > 0, `Move ${b.move} ft`], ["action", actionLeft, b.attacksLeft > 0 && !b.action ? `Attacks ${b.attacksLeft}` : "Action"], ["bonus", b.bonus, "Bonus"], ["reaction", !b.reactionUsed, "Reaction"]];
+		const pill = ([k, on, txt]) => h("button", {class: `pill ${on ? "pill--on" : "pill--off"} ${abFilter === k ? "pill--sel" : ""}`, title: abFilter === k ? "Show everything again" : `Show only what uses: ${k}`,
+			on: {click: () => { abFilter = abFilter === k ? null : k; renderActions(); }}}, txt);
+		const shown = items.filter(it => !abFilter || it.tags.includes(abFilter));
+		const groups = [...new Set(shown.map(it => it.g))];
+		const own = c.owner === me.id || me.role === "dm";
+		const slotTxt = Object.entries(c.slots || {}).filter(([, s2]) => s2.max).map(([k, s2]) => h("span", null, slotName(c, k), " ", h("b", null, `${s2.max - s2.used}/${s2.max}`)));
+		const extra = abFilter === "move" ? h("div", {class: "abar__note"}, b.move > 0 ? `${DTTouch.isTouch() ? "Tap" : "Click"} a lit square on the map to move: ${b.move} ft left.` : "No movement left this turn.")
+			: abFilter === "reaction" ? h("div", {class: "agrp"}, h("div", {class: "agrp__t"}, "Reactions (automatic)"), own && c.policy ? reactionsBox(c) : h("p", {class: "small muted"}, "—"))
+			: null;
 		rc(box,
-			h("h3", null, c.name),
-			h("div", {class: "econ"}, pill(b.move > 0, `Move ${b.move} ft`), pill(b.action || b.attacksLeft > 0, b.attacksLeft > 0 ? `Attacks ${b.attacksLeft}` : "Action"), pill(b.bonus, "Bonus"), pill(!b.reactionUsed, "Reaction"), b.hasteAction ? pill(true, "Haste action") : null, o.sorcery ? pill(o.sorcery.left > 0, `SP ${o.sorcery.left}/${o.sorcery.max}`) : null, c.concentration ? h("span", {class: "pill pill--on", title: "Concentration"}, `◉ ${c.concentration}`) : null),
-			mode?.kind === "spell" ? castPanel(o) : null,
-			!b.action && !b.attacksLeft ? h("div", {class: "small muted"}, b.bonus ? "Action used: what's left this turn." : "Action and bonus action used: you can still move, or end the turn.") : null,
-			atk.length ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, "Attacks"), h("div", {class: "abtns"}, atk)) : null,
-			haste, sustained,
-			o.spells.length ? h("div", {class: "slots"}, "Slots: ", slotTxt.length ? slotTxt : "—") : null,
-			spells, specials, font,
-			basicBtns.length ? h("div", {class: "grp"}, h("div", {class: "grp__t"}, b.action ? "Actions" : "Other"), basic) : null,
-			h("button", {class: "btn btn--primary endturn", on: {click: () => { mode = null; cmd({t: "end"}); }}}, "End turn"));
+			h("div", {class: "abar__who"},
+				h("div", {class: "abar__name"}, tokenPic(c, "pic--sm"), h("h3", null, c.name)),
+				h("div", {class: "econ"}, filters.map(pill),
+					b.hasteAction ? h("span", {class: "pill pill--on"}, "Haste action") : null,
+					o.sorcery ? h("span", {class: `pill ${o.sorcery.left > 0 ? "pill--on" : "pill--off"}`}, `SP ${o.sorcery.left}/${o.sorcery.max}`) : null,
+					c.concentration ? h("span", {class: "pill pill--on", title: "Concentration"}, `◉ ${c.concentration}`) : null),
+				slotTxt.length ? h("div", {class: "slots"}, "Slots: ", slotTxt.map((x, i) => [i ? " · " : "", x])) : null,
+				!actionLeft ? h("div", {class: "small muted"}, b.bonus ? "Action used: what's left this turn." : "Action and bonus action used: you can still move, or end the turn.") : null,
+				h("button", {class: "btn btn--primary endturn", on: {click: () => { mode = null; abFilter = null; cmd({t: "end"}); }}}, "End turn")),
+			h("div", {class: "abar__groups"},
+				extra,
+				groups.map(g => h("div", {class: "agrp"}, h("div", {class: "agrp__t"}, g), h("div", {class: "abtns"}, shown.filter(it => it.g === g).map(it => it.el)))),
+				!groups.length && !extra ? h("div", {class: "abar__note"}, abFilter ? `Nothing left that uses: ${abFilter}.` : "Nothing left to do: move, or end the turn.") : null));
+		// the spell being cast: its options float over the map
+		if (mode?.kind === "spell") { rc(cast, castPanel(o)); cast.classList.remove("hidden"); }
 	}
 
 	const needsPointSafe = m => m.kind === "spell" && needsPoint(m.sp);
 	function setMode (m) { mode = mode && mode.kind === m.kind && mode.id === m.id ? null : m; renderActions(); hintText(); draw(); }
 
 	let spawning = false; // the "Add creature" list stays open while the game updates
+	/* the details of the selected creature: the DM sees everything; a player sees all of their own hero,
+	 * and of the others the name, how they look (description) and how they are doing */
+	const fluffs = new Map();
+	function fluffOf (ref) {
+		const k = `${ref.name}|${ref.source}`;
+		if (!fluffs.has(k)) {
+			fluffs.set(k, null);
+			fetch(`/api/fluff?name=${encodeURIComponent(ref.name)}&source=${encodeURIComponent(ref.source || "MM")}`).then(r => r.json()).catch(() => [])
+				.then(list => { fluffs.set(k, list); if (!spawning) renderInfo(); });
+		}
+		return fluffs.get(k);
+	}
+	let descOpen = false;
+	function descBox (u, dm) {
+		let paras = null; let from = "";
+		if (u.desc) { paras = String(u.desc).split(/\n{2,}/).map(t => ({text: t})); from = u.descByDm ? "by the DM" : u.descSrc === "bestiary" ? "from the bestiary" : u.kind === "pc" ? "from the character sheet" : ""; }
+		else if (u.ref) { paras = fluffOf(u.ref); from = "from the bestiary"; }
+		const body = paras === null && u.ref && !u.desc ? h("p", {class: "small muted"}, "Loading…")
+			: paras?.length ? [...(descOpen ? paras : paras.slice(0, 2)).map(p => h("p", null, p.name ? h("b", null, `${p.name}. `) : null, p.text)),
+				paras.length > 2 ? h("button", {class: "linkbtn small", on: {click: () => { descOpen = !descOpen; renderInfo(); }}}, descOpen ? "Less" : `More (${paras.length - 2})`) : null]
+				: h("p", {class: "small muted"}, "No description.");
+		const edit = dm ? (() => {
+			const ta = h("textarea", {rows: 3, placeholder: u.ref ? "Your own description for the players (empty: the bestiary text)" : "Your own description for the players"}, u.descByDm ? u.desc : "");
+			return h("details", {class: "dmdesc"}, h("summary", null, "Write the description for the players"), ta,
+				h("div", {class: "dmrow"}, h("button", {class: "btn btn--sm", on: {click: () => dmCmd({op: "desc", uid: u.id, value: ta.value})}}, "Save"),
+					u.descByDm ? h("button", {class: "btn btn--sm", on: {click: () => dmCmd({op: "desc", uid: u.id, value: ""})}}, u.ref ? "Back to the bestiary text" : "Remove") : null));
+		})() : null;
+		return h("div", {class: "desc"}, h("div", {class: "grp__t"}, "Description", from ? h("span", {class: "muted"}, ` · ${from}`) : null), body, edit,
+			dm && u.dmNote ? h("div", {class: "dmnote"}, h("div", {class: "grp__t"}, "Your notes (NPC folder)"), h("p", null, u.dmNote)) : null);
+	}
 	function renderInfo () {
 		if (spawning) return;
 		const box = $("#info");
 		const u = unitById(selected) || cur();
-		if (!u) { rc(box, ); return; }
+		if (!u) { rc(box, h("p", {class: "muted small"}, "Select a creature on the map or in the turn order.")); return; }
 		const dm = me.role === "dm";
+		const mineU = u.owner === me.id;
+		const full = dm || (mineU && u.hp != null);
+		const st = statusOf(u);
+		const sideTxt = u.side === "party" ? (u.ownerName ? `Played by ${u.ownerName}` : u.kind === "pc" ? "Hero · nobody plays it" : "Ally") : u.side === "neutral" ? "Neutral" : "Enemy";
+		const head = h("div", {class: "det__head"}, tokenPic(u, "pic--lg"),
+			h("div", {class: "det__txt"}, h("h3", null, u.name),
+				h("div", {class: "small muted"}, [sideTxt, full ? u.classes : null, dm && u.cr != null ? `CR ${u.cr}` : null].filter(Boolean).join(" · ")),
+				h("div", {class: "det__chips"}, h("span", {class: `chip chip--${st}`}, st), u.concentration ? h("span", {class: "chip"}, `◉ ${u.concentration}`) : null, u.hidden && dm ? h("span", {class: "chip"}, "hidden") : null)));
+		const conds = dm ? h("div", {class: "conds"}, CONDS.map(cn => h("span", {class: `cond cond--btn ${u.conditions.includes(cn) ? "cond--on" : ""}`, on: {click: () => dmCmd({op: "cond", uid: u.id, name: cn, on: !u.conditions.includes(cn)})}}, cn)))
+			: u.conditions.length ? h("div", {class: "conds"}, u.conditions.map(cn => h("span", {class: "cond"}, cn))) : null;
+		const claim = !dm && u.side === "party" && u.kind === "pc" && !u.owner && !u.dead ? h("button", {class: "btn btn--primary", style: "width:100%;margin-top:8px", on: {click: () => send({t: "claim", uid: u.id})}}, "Play this hero") : null;
+		if (!full) { rc(box, h("div", {class: "card"}, head, conds, claim, descBox(u, false))); return; }
 		const stats = u.mods ? h("div", {class: "stats"}, ["str", "dex", "con", "int", "wis", "cha"].map(a => h("div", null, a.toUpperCase(), h("b", null, fmt(u.mods[a]))))) : null;
-		const condBtns = dm ? h("div", {class: "conds"}, CONDS.map(cn => h("span", {class: `cond cond--btn ${u.conditions.includes(cn) ? "cond--on" : ""}`, on: {click: () => dmCmd({op: "cond", uid: u.id, name: cn, on: !u.conditions.includes(cn)})}}, cn)))
-			: h("div", {class: "conds"}, u.conditions.map(cn => h("span", {class: "cond"}, cn)));
 		const hpIn = h("input", {type: "number", value: u.hp ?? 0});
 		rc(box, h("div", {class: "card"},
-			h("h3", null, u.name),
-			h("div", {class: "muted small"}, [u.classes, u.cr != null ? `CR ${u.cr}` : null, `AC ${u.ac}`, `Speed ${u.speed} ft.`, u.hp != null ? `HP ${u.hp}/${u.maxHp}${u.temp ? ` (+${u.temp})` : ""}` : u.status, u.concentration ? `Concentrating: ${u.concentration}` : null].filter(Boolean).join(" · ")),
+			head,
+			h("div", {class: "det__nums"}, h("div", null, h("small", null, "HP"), h("b", null, `${u.hp}/${u.maxHp}`), u.temp ? h("small", null, ` +${u.temp}`) : null), h("div", null, h("small", null, "AC"), h("b", null, u.ac)), h("div", null, h("small", null, "Speed"), h("b", null, `${u.speed} ft`))),
 			u.hitDice ? h("div", {class: "small hd"}, "Hit dice: ", u.hitDice.map(d => `d${d.faces} ${d.max - d.used}/${d.max}`).join(" · "),
-				S.rest?.kind === "short" && (dm || u.owner === me.id) && !u.dead ? u.hitDice.filter(d => d.used < d.max).map(d => h("button", {class: "btn btn--sm", style: "margin-left:6px", disabled: u.hp >= u.maxHp,
+				S.rest?.kind === "short" && (dm || mineU) && !u.dead ? u.hitDice.filter(d => d.used < d.max).map(d => h("button", {class: "btn btn--sm", style: "margin-left:6px", disabled: u.hp >= u.maxHp,
 					title: u.hp >= u.maxHp ? "Hit points are full" : `Roll d${d.faces} + CON and regain that many HP`, on: {click: () => send({t: "hitDie", uid: u.id, faces: d.faces})}}, `Spend d${d.faces}`)) : null) : null,
 			u.hp != null && u.hp <= 0 && u.kind === "pc" && !u.dead ? h("div", {class: "small"}, `Death saves: ${u.death.s} ✓ / ${u.death.f} ✗${u.stable ? " (stable)" : ""}`) : null,
-			stats, condBtns,
+			stats, conds,
 			dm ? h("div", {class: "dmrow"}, "HP", hpIn, h("button", {class: "btn btn--sm", on: {click: () => dmCmd({op: "hp", uid: u.id, value: hpIn.value})}}, "Set"),
 				h("button", {class: `btn btn--sm ${u.auto ? "btn--on" : ""}`, on: {click: () => dmCmd({op: "auto", uid: u.id, value: !u.auto})}}, u.auto ? "Auto: on" : "Auto: off"),
 				h("button", {class: "btn btn--sm", on: {click: () => dmCmd({op: "hide", uid: u.id, value: !u.hidden})}}, u.hidden ? "Reveal" : "Hide"),
@@ -333,9 +502,10 @@
 				u.token ? h("span", {class: "small muted"}, "Token") : null,
 				u.token ? h("input", {type: "range", min: 25, max: 300, step: 5, value: Math.round((u.tokenScale || 1) * 100), style: "width:110px", title: "Token size",
 					on: {input: e => { const x = unitById(u.id); if (x) { x.tokenScale = Number(e.target.value) / 100; draw(); } }, change: e => dmCmd({op: "tokenScale", uid: u.id, value: Number(e.target.value) / 100})}}) : null) : null,
+			descBox(u, dm),
 			dm && u.statblock ? statBlock(u.statblock) : null,
-			(u.owner === me.id || dm) && u.policy ? reactionsBox(u) : null,
-			u.owner === me.id && me.role !== "dm" ? h("div", {class: "dmrow"}, h("button", {class: "btn btn--sm", on: {click: () => send({t: "release", uid: u.id})}}, "Release hero")) : null));
+			(mineU || dm) && u.policy ? reactionsBox(u) : null,
+			mineU && !dm ? h("div", {class: "dmrow"}, h("button", {class: "btn btn--sm", on: {click: () => send({t: "release", uid: u.id})}}, "Release hero")) : null));
 	}
 
 	/* ---------- 5e stat block (DM) ---------- */
@@ -433,6 +603,7 @@
 				const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
 				c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
 				const blob = await new Promise(r => c.toBlob(r, "image/png"));
+				if (ONLINE) { const url = await DTOnline.picture(ONLINE, blob); dmCmd({op: "token", uid: u.id, value: url, custom: true}); toast(`New token for ${u.name}`); return; }
 				const r = await fetch(`/api/upload?room=${encodeURIComponent(conn.room)}&key=${encodeURIComponent(conn.dmKey || "")}&uid=${encodeURIComponent(u.id)}`, {method: "POST", body: blob});
 				if (!r.ok) throw new Error(await r.text());
 				toast(`New token for ${u.name}`);
@@ -447,7 +618,7 @@
 		const res = await fetch(`/api/assets/search?q=${encodeURIComponent(q)}`).then(r => r.json());
 		if (!res.length) { toast("No image found in the art pack."); return; }
 		const box = $("#info");
-		rc(box, h("h3", null, `Token for ${u.name}`), h("div", {class: "tokgrid"}, res.map(r => h("img", {src: r.url, title: r.name, on: {click: () => { dmCmd({op: "token", uid: u.id, value: r.url}); renderInfo(); }}}))),
+		rc(box, h("h3", null, `Token for ${u.name}`), h("div", {class: "tokgrid"}, res.map(r => h("img", {src: r.url, title: r.name, on: {click: async () => { dmCmd({op: "token", uid: u.id, value: ONLINE ? await DTOnline.picture(ONLINE, r.url) : r.url}); renderInfo(); }}}))),
 			h("button", {class: "btn btn--sm", on: {click: renderInfo}}, "Cancel"));
 	}
 
@@ -464,22 +635,56 @@
 			chk("favored", "Favored by the Gods on a failed save / missed attack", !!u.favored));
 	}
 
+	/* the combat log: newest first. Every action is one entry: a sentence in plain words (what happened), and under it
+	 * all the data (rolls, damage, saves). Turns are blocks with their header. */
+	function logGroups (lines) {
+		const items = []; const byEv = new Map();
+		for (const l of lines) {
+			if (!l.text) continue;
+			if (l.ev != null) {
+				let g = byEv.get(l.ev);
+				if (!g) { g = {ev: l.ev, sum: null, lines: []}; byEv.set(l.ev, g); items.push(g); }
+				if (l.kind === "sum") g.sum = l; else g.lines.push(l);
+			} else items.push({line: l});
+		}
+		return items;
+	}
+	function logEntry (it) {
+		if (it.line) return h("div", {class: `lg-line k-${it.line.kind || "text"}`}, it.line.text.trim());
+		const det = it.lines.filter(l => l.text.trim() && (!it.sum || l.text.trim() !== it.sum.text.trim()));
+		const kinds = it.lines.map(l => l.kind);
+		const tone = kinds.includes("death") ? "death" : kinds.includes("crit") ? "crit" : "";
+		return h("div", {class: `lg-ev ${tone ? `lg-ev--${tone}` : ""}`},
+			h("div", {class: "lg-sum"}, it.sum ? it.sum.text : det[0]?.text.trim() || ""),
+			det.length ? h("div", {class: "lg-det"}, det.map(l => h("div", {class: `k-${l.kind || "text"}`}, l.text.trim()))) : null);
+	}
 	function renderLog () {
 		const box = $("#log");
-		const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
-		rc(box, ...S.log.filter(l => l.text).map(l => h("div", {class: `k-${l.kind || "text"}`}, l.text)));
-		if (atBottom) box.scrollTop = box.scrollHeight;
+		const atTop = box.scrollTop < 20;
+		// blocks: a turn (its header) and what happened in it; the newest block and entry first
+		const blocks = []; let cur = {head: null, items: []};
+		for (const it of logGroups(S.log)) {
+			const k = it.line?.kind;
+			if (k === "turn" && /^— /.test(it.line.text) || k === "header") { if (cur.head || cur.items.length) blocks.push(cur); cur = {head: it.line, items: []}; }
+			else cur.items.push(it);
+		}
+		if (cur.head || cur.items.length) blocks.push(cur);
+		rc(box, ...blocks.reverse().map(b => h("div", {class: "lg-block"},
+			b.head ? h("div", {class: `lg-head k-${b.head.kind}`}, b.head.text.replace(/^— | —$/g, ""), b.head.kind === "turn" && b.head.round ? h("span", {class: "lg-round"}, `round ${b.head.round}`) : null) : null,
+			...b.items.slice().reverse().map(logEntry))));
+		if (atTop) box.scrollTop = 0;
 	}
 
 	function hintText () {
-		let t = "Wheel: zoom · right-drag: pan";
-		if (mode?.kind === "attack") t = "Click a highlighted creature to attack · Esc to cancel";
+		const touch = DTTouch.isTouch();
+		let t = touch ? "Pinch: zoom · drag: pan" : "Wheel: zoom · right-drag: pan";
+		if (mode?.kind === "attack") t = `${touch ? "Tap" : "Click"} a highlighted creature to attack${touch ? "" : " · Esc to cancel"}`;
 		else if (mode?.kind === "spell") t = (needsPoint(mode.sp) ? "Click on the map" : noTarget(mode.sp) ? "Press Cast" : "Click highlighted creatures") + " · Esc to cancel";
 		else if (mode?.kind === "special") t = (mode.sp.area ? "Click where to place the area" : "Click a highlighted creature") + " · Esc to cancel";
 		else if (["sustain", "hasteAttack"].includes(mode?.kind)) t = "Click a highlighted creature · Esc to cancel";
 		else if (mode?.kind === "shake") t = "Click the creature to shake awake";
 		else if (mode?.kind === "help") t = mode.step === 1 ? "Click the ally you help" : "Click the enemy";
-		else if (iControl()) t = "Click a lit square to move · " + t;
+		else if (iControl()) t = `${touch ? "Tap" : "Click"} a lit square to move · ` + t;
 		else if (me?.role === "dm" && S?.phase === "setup") t = "Drag tokens to place them · " + t;
 		$("#hint").textContent = t;
 	}
@@ -491,6 +696,8 @@
 	let mapLayer = null;
 	function resize () { const r = cv.getBoundingClientRect(); cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio; draw(); }
 	window.addEventListener("resize", resize);
+	// the action bar and the panels change size with what they show: the map follows
+	new ResizeObserver(() => { if (S) resize(); }).observe(document.querySelector(".center"));
 	function fitView () {
 		const r = cv.getBoundingClientRect();
 		const s = Math.max(16, Math.min((r.width - 20) / S.map.w, (r.height - 20) / S.map.h));
@@ -519,6 +726,7 @@
 		if (!e) {
 			e = {ready: false, img: null, gray: null}; portraits.set(src, e);
 			const im = new Image();
+			if (/^https?:/.test(src)) im.crossOrigin = "anonymous";   // pictures of an online session (other server)
 			im.onload = () => {
 				const k = Math.min(1, TEX / Math.max(im.naturalWidth, im.naturalHeight));
 				const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
@@ -629,7 +837,7 @@
 				ctx.translate(cx, cy); if (ang) ctx.rotate(ang * Math.PI / 180);
 				ctx.drawImage(u.dead ? tokenImg(u, true) : tk, -R, -R, 2 * R, 2 * R); ctx.restore();
 			}
-			else { ctx.fillStyle = u.dead ? "#777" : u.side === "party" ? "#9cc3f0" : u.side === "enemy" ? "#f0a198" : "#efe3cc"; ctx.font = `bold ${Math.max(10, r * .8)}px Georgia`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(u.dead ? "✝" : u.name.split(/\s+/).map(w => w[0]).filter(ch => /[A-Za-z]/.test(ch)).slice(0, 2).join("") + (u.name.match(/ (\d+)$/)?.[1] || ""), cx, cy + 1); }
+			else { ctx.fillStyle = u.dead ? "#777" : u.side === "party" ? "#9cc3f0" : u.side === "enemy" ? "#f0a198" : "#efe3cc"; ctx.font = `bold ${Math.max(10, r * .8)}px Georgia`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(u.dead ? "×" : u.name.split(/\s+/).map(w => w[0]).filter(ch => /[A-Za-z]/.test(ch)).slice(0, 2).join("") + (u.name.match(/ (\d+)$/)?.[1] || ""), cx, cy + 1); }
 			if (u.id === S.current) { ctx.strokeStyle = "#ffd36b"; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.arc(cx, cy, r + 5, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
 			if (u.id === selected) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, r + 3, 0, 7); ctx.stroke(); }
 			if (targetable) { ctx.strokeStyle = "#ff6b4a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, r + 4, 0, 7); ctx.stroke(); }
@@ -839,7 +1047,12 @@
 	});
 	window.addEventListener("mouseup", e => {
 		if (pan) { pan = null; return; }
-		if (drag) { const r = cv.getBoundingClientRect(); const [x, y] = toCell(e.clientX - r.left, e.clientY - r.top); dmCmd({op: "place", uid: drag.uid, x, y}); drag = null; }
+		if (drag) {
+			const r = cv.getBoundingClientRect(); const [x, y] = toCell(e.clientX - r.left, e.clientY - r.top);
+			const u = unitById(drag.uid);
+			if (!u || u.x !== x || u.y !== y) dmCmd({op: "place", uid: drag.uid, x, y});
+			drag = null;
+		}
 	});
 	cv.addEventListener("click", e => {
 		if (!S) return;
@@ -875,9 +1088,11 @@
 			}
 			return;
 		}
-		if (u) { selected = u.id; spawning = false; renderInfo(); draw(); }
+		if (u) { selected = u.id; spawning = false; renderInfo(); renderOrder(); draw(); if (!(iControl() && u.id === S.current)) showDetails(true); }
 		if (iControl() && S.options.move.some(([mx, my]) => mx === x && my === y)) cmd({t: "move", x, y});
 	});
+	// phones and tablets: one finger pans, two fingers zoom, a tap is a click, the DM drags tokens during setup
+	DTTouch.attach(cv, {view: () => view, redraw: () => draw(), minS: 12, maxS: 90, isDragging: () => !!drag});
 	/* turning a token: Q / E (45°, with Shift 15°), Shift + mouse wheel, or the buttons on the card */
 	const canTurn = u => u && !u.dead && (me.role === "dm" || u.owner === me.id) && (portrait(u) ? false : !!tokenImg(u));
 	function turnUnit (u, by) {
@@ -893,20 +1108,76 @@
 	window.addEventListener("keydown", e => { if (e.key === "Escape") { mode = null; renderActions(); hintText(); draw(); } if (e.key === " " && iControl() && document.activeElement === document.body) { e.preventDefault(); cmd({t: "end"}); } });
 	function unitAt (x, y) { return [...S.units].reverse().find(u => !u.dead && x >= u.x && x < u.x + u.size && y >= u.y && y < u.y + u.size) || S.units.find(u => x >= u.x && x < u.x + u.size && y >= u.y && y < u.y + u.size); }
 
+	/* ====================== panels: the log (left), the details (right); on phones both slide in ====================== */
+
+	const small = () => matchMedia("(max-width: 820px)").matches;
+	const game = $("#game");
+	try { if (localStorage.getItem("dndt:nolog") === "1") game.classList.add("game--nolog"); } catch (e) { /* private mode */ }
+	function closeDrawers () { game.classList.remove("game--log-open", "game--det-open"); $("#scrim").classList.add("hidden"); }
+	function toggleLog () {
+		if (small()) { const open = !game.classList.contains("game--log-open"); closeDrawers(); if (open) { game.classList.add("game--log-open"); $("#scrim").classList.remove("hidden"); const l = $("#log"); l.scrollTop = 0; } return; }
+		game.classList.toggle("game--nolog");
+		try { localStorage.setItem("dndt:nolog", game.classList.contains("game--nolog") ? "1" : "0"); } catch (e) { /* private mode */ }
+		requestAnimationFrame(resize);
+	}
+	/** on phones: the details of the selected creature slide in from the right */
+	function showDetails (open = true) {
+		if (!small()) return;
+		closeDrawers();
+		if (open) { game.classList.add("game--det-open"); $("#scrim").classList.remove("hidden"); }
+	}
+	$("#btnLog").onclick = toggleLog; $("#btnLogClose").onclick = toggleLog;
+	$("#btnDetails").onclick = () => showDetails(!game.classList.contains("game--det-open"));
+	$("#btnDetClose").onclick = closeDrawers; $("#scrim").onclick = closeDrawers;
+	$("#btnMenu").onclick = e => { e.stopPropagation(); $(".top").classList.toggle("top--open"); };
+	document.addEventListener("click", e => { if (!e.target.closest(".top")) $(".top").classList.remove("top--open"); });
+	// a tool of the menu opens its dialog in the details panel
+	document.querySelector(".top").addEventListener("click", e => {
+		const b = e.target.closest("button, label"); if (!b) return;
+		$(".top").classList.remove("top--open");
+		if (["btnLibChar", "btnSpawn", "btnNext"].includes(b.id)) setTimeout(() => showDetails(true), 0);
+	});
+
 	/* ====================== top bar ====================== */
 
 	$("#btnStart").onclick = () => dmCmd({op: "start"});
 	$("#btnShort").onclick = () => { if (confirm("Short rest (1 hour)? Pact slots, Second Wind and similar come back; then each hero can spend hit dice from their card.")) send({t: "rest", kind: "short"}); };
 	$("#btnLong").onclick = () => { if (confirm("Long rest (8 hours)? Hit points, spell slots and abilities come back, and half of the hit dice.")) send({t: "rest", kind: "long"}); };
 	$("#btnEndRest").onclick = () => send({t: "rest", kind: "end"});
-	$("#btnNext").onclick = () => {
+	// next fight: one of this level not won yet, or one of the next level (the levels of the dungeon board)
+	$("#btnNext").onclick = async () => {
+		const d = await fetch(`/api/lib/dungeons/${encodeURIComponent(S.dungeon.id)}`).then(r => r.json()).catch(() => null);
+		if (!d) return;
+		const fs = d.fights || [];
+		if (fs.every(f => !f.level)) fs.forEach((f, i) => { f.level = i + 1; });
+		const lv = S.dungeon.level || 1; const done = new Set([...(d.done || []), S.dungeon.fightId]);
+		const same = fs.filter(f => (f.level || 1) === lv && !done.has(f.id));
+		const nextLv = Math.min(...fs.filter(f => (f.level || 1) > lv).map(f => f.level || 1));
+		const next = fs.filter(f => (f.level || 1) === nextLv);
 		const foes = S.units.filter(u => u.side === "enemy" && !u.dead && (u.hp == null || u.hp > 0)).length;
-		if (confirm(foes && S.phase !== "ended" ? `${foes} enemies are still standing. Go to the next fight anyway? The heroes keep their hit points and spent resources.` : "Go to the next fight? The heroes keep their hit points and spent resources.")) send({t: "nextFight"});
+		const box = $("#info"); spawning = true;
+		const opt = f => h("button", {class: "abtn", on: {click: () => { spawning = false; send({t: "nextFight", fight: f.id}); }}}, f.name || "Fight",
+			h("small", null, `Level ${f.level || 1}${d.levelNames?.[f.level] ? ` · ${d.levelNames[f.level]}` : ""} · ${(f.enemies || []).length} creatures${(d.done || []).includes(f.id) ? " · won" : ""}`));
+		rc(box, h("h3", null, "Next fight"),
+			h("p", {class: "small muted"}, "The heroes keep their hit points and spent resources.", foes && S.phase !== "ended" ? ` ${foes} enemies are still standing here.` : ""),
+			same.length ? [h("div", {class: "small", style: "color:var(--gold);margin-top:8px"}, `Still on level ${lv}`), h("div", {class: "spawnlist"}, same.map(opt))] : null,
+			next.length ? [h("div", {class: "small", style: "color:var(--gold);margin-top:8px"}, `Level ${nextLv}${d.levelNames?.[nextLv] ? ` · ${d.levelNames[nextLv]}` : ""}`), h("div", {class: "spawnlist"}, next.map(opt))] : null,
+			!same.length && !next.length ? h("p", null, "That was the last fight of the dungeon.") : null,
+			h("button", {class: "btn btn--sm", style: "margin-top:8px", on: {click: () => { spawning = false; renderInfo(); }}}, "Cancel"));
 	};
 	$("#btnSpawn").onclick = () => spawnDialog();
 	$("#btnPause").onclick = () => send({t: "pause", value: !S.paused});
+	$("#btnConfirm").onclick = () => send({t: "confirm", value: !S.confirm});
 	$("#btnReset").onclick = () => { if (confirm("Restart this scenario? Imported characters are kept.")) send({t: "reset"}); };
-	$("#btnInvite").onclick = () => { const url = `${location.origin}/?room=${S.room}`; navigator.clipboard?.writeText(url); toast(`Player link copied: ${url}`); };
+	// a campaign's players use the campaign link (they pick their hero there); a quick battle uses the game code
+	$("#btnInvite").onclick = async () => {
+		if (ONLINE) { const url = await DTOnline.playerLink(ONLINE); try { await navigator.clipboard.writeText(url); toast("Online player link copied"); } catch (e) { prompt("Online player link:", url); } return; }
+		const me0 = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
+		const base = /^(localhost|127\.|\[::1\])/.test(location.hostname) && me0.lan?.length ? me0.lan[0] : location.origin;
+		const d = S.dungeon ? await fetch(`/api/lib/dungeons/${encodeURIComponent(S.dungeon.id)}`).then(r => r.json()).catch(() => null) : null;
+		const url = S.dungeon ? `${base}/join/${S.dungeon.id}/${d?.invite || ""}` : `${base}/?room=${S.room}`;
+		try { await navigator.clipboard.writeText(url); toast(`Player link copied: ${url}`); } catch (e) { prompt("Player link:", url); }
+	};
 	document.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => { if (confirm(b.title + "?")) send({t: "undo", n: Number(b.dataset.undo)}); });
 	// characters of the library (Characters page): DM and players can bring one into the game
 	$("#btnLibChar").onclick = async () => {
@@ -925,6 +1196,72 @@
 		try { const char = JSON.parse(await f.text()); send({t: "import", char}); }
 		catch (err) { toast("Not a character JSON"); }
 	};
+	/* ---- online: the DM's buttons, saving into the campaign, joining as a player ---- */
+	let syncT = null; let syncKey = null;
+	/** the party's status goes back into the campaign a few seconds after something happens */
+	function syncSoon () {
+		if (!(ONLINE && me?.role === "dm" && ONLINE.dungeon) || syncT) return;
+		const k = `${S.phase}|${S.round}|${S.log.length ? S.log[S.log.length - 1].i : 0}`;
+		if (k === syncKey) return;
+		syncT = setTimeout(async () => { syncT = null; syncKey = k; try { await DTOnline.sync(ONLINE, ONLINE.dungeon); } catch (e) { /* next time */ } }, 4000);
+	}
+	$("#btnNewLink").onclick = async () => {
+		if (!confirm("Make a new player link?\n\nThe old link stops working and every player now in the game is sent out. Send the new link only to the players you want back.")) return;
+		try {
+			const r = await DTOnline.newInvite(ONLINE, ONLINE.dungeon);
+			const url = await DTOnline.playerLink(ONLINE);
+			try { await navigator.clipboard.writeText(url); toast(`New link copied${r.kicked ? ` · ${r.kicked} sent out` : ""}`); } catch (e) { prompt("New online player link:", url); }
+		} catch (e) { toast(e.message); }
+	};
+	$("#btnEndOnline").onclick = async () => {
+		if (!confirm("End the online session?\n\nThe party's status is saved into the campaign, then the session is deleted from the server and the players are sent out.")) return;
+		try { ws.onclose = null; await DTOnline.end(ONLINE, ONLINE.dungeon); } catch (e) { toast(e.message); }
+		location.href = ONLINE.dungeon ? `/dungeons.html?dungeon=${encodeURIComponent(ONLINE.dungeon)}` : "/dm.html";
+	};
+	/** the players' page of an online game: their name, then into the fight */
+	async function onlineJoin () {
+		const box = document.querySelector("#lobby .landing__in");
+		const info = await fetch(`${ONLINE.server}/s/${ONLINE.id}/info?k=${encodeURIComponent(ONLINE.invite || "")}`).then(async r => ({ok: r.ok, ...(await r.json().catch(() => ({})))})).catch(() => ({ok: false, error: "The session server can't be reached."}));
+		if (!info.ok) {
+			box.replaceChildren(h("div", {class: "camp", style: "max-width:520px;margin:0 auto;text-align:center;align-items:center"},
+				h("h1", null, info.expired ? "This link doesn't work any more" : "This online game is over"), h("p", {class: "muted"}, info.error || "Ask your DM for a new link.")));
+			return;
+		}
+		const name = h("input", {maxlength: 30, placeholder: "Your name", value: store.get("name") || ""});
+		const go = e => { e?.preventDefault(); const n = name.value.trim(); if (!n) { name.focus(); return; } store.set("name", n); connect(ONLINE.id, "player", null, n); };
+		box.replaceChildren(h("div", {class: "landing__head"}, h("div", {class: "brand"}, h("div", {class: "brand__logo"}, "DT"), h("div", {class: "brand__name"}, "D&D Tactics"))),
+			h("form", {class: "camp", style: "max-width:520px;margin:0 auto", on: {submit: go}},
+				h("div", {class: "note"}, "ONLINE GAME"), h("h1", null, info.title || "D&D Tactics"),
+				h("p", {class: "muted", style: "margin:0"}, info.phase === "combat" ? `Fight in progress · round ${info.round}` : info.phase === "ended" ? "The fight is over" : "The DM is getting the fight ready"),
+				h("label", {class: "field", style: "margin-top:10px"}, h("span", null, "What should the table call you?"), name),
+				h("button", {class: "bigbtn bigbtn--blue", type: "submit"}, "Join the game →"),
+				h("p", {class: "note"}, "Then pick your hero: tap it on the map or in the turn order, and “Play this hero”.")));
+		name.focus();
+		if (name.value && params.get("auto") === "1") go();
+	}
+	if (ONLINE && ONLINE.dmKey) {
+		// the DM's own game page (served by the DM's app): the invite key comes from the campaign
+		if (ONLINE.dungeon) fetch(`/api/lib/dungeons/${encodeURIComponent(ONLINE.dungeon)}`).then(r => r.json()).then(d => { if (d.online?.id === ONLINE.id) ONLINE.invite = d.online.invite; }).catch(() => {});
+		connect(ONLINE.id, "dm", ONLINE.dmKey, "DM");
+	} else if (ONLINE) {
+		$("#btnLibChar").classList.add("hidden"); $("#btnImport").classList.add("hidden");
+		onlineJoin();
+	}
+	else if (PLAY) {
+		// the players' page opened without a game link
+		document.querySelector("#lobby .landing__in").replaceChildren(h("div", {class: "camp", style: "max-width:520px;margin:0 auto;text-align:center;align-items:center"},
+			h("h1", null, "D&D Tactics · online games"),
+			h("p", {class: "muted"}, "Open the link your Dungeon Master sent you to join the game."),
+			h("a", {class: "bigbtn bigbtn--ghost", href: "../"}, "About D&D Tactics")));
+	}
 	// reopening the DM link (or coming from the Dungeons page) goes straight into the game
-	if (params.get("room") && params.get("dm")) connect(params.get("room"), "dm", params.get("dm"), "DM");
+	else if (params.get("room") && params.get("dm")) connect(params.get("room"), "dm", params.get("dm"), "DM");
+	// coming from the campaign page: straight into the fight with the name chosen there
+	else if (params.get("room") && params.get("campaign")) {
+		const camp = store.get(`campaign:${params.get("campaign")}`) || {};
+		connect(params.get("room").toUpperCase(), "player", null, camp.name || store.get("name") || "Player");
+		$("#btnLeave").href = `/join/${encodeURIComponent(params.get("campaign"))}/${encodeURIComponent(camp.key || "")}`; $("#btnLeave").classList.remove("hidden");
+		// the hero was chosen on the campaign page
+		$("#btnLibChar").classList.add("hidden"); $("#btnImport").classList.add("hidden");
+	}
 })();

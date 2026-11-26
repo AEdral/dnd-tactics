@@ -1,0 +1,19 @@
+// The online session server of D&D Tactics on Cloudflare Workers (free plan): one Durable Object per game.
+// Deployed by .github/workflows/release.yml on every v* tag; by hand: npx wrangler deploy (from this folder).
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "dnd-tactics-sessions",
+  "main": "index.js",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [{"name": "SESSIONS", "class_name": "GameSession"}]
+  },
+  // the Workers Free plan only has SQLite-backed Durable Objects
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["GameSession"]}],
+  "vars": {
+    "SESSION_IDLE_HOURS": "6",   // a session nobody uses for this long is deleted
+    "SESSION_MAX_HOURS": "48"    // and none lives longer than this
+  }
+  // optional secret CREATE_KEY (npx wrangler secret put CREATE_KEY): only DM apps that know it can open sessions
+}

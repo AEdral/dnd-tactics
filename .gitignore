@@ -1,5 +1,8 @@
 node_modules/
-cache/
-saves/
-assets/
-library/
+/cache/
+/saves/
+/assets/
+/library/
+/data/
+*.tgz
+.DS_Store

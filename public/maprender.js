@@ -3,14 +3,16 @@
 (function () {
 	// deterministic noise for textures
 	const rand = (x, y, k = 0) => { const n = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return n - Math.floor(n); };
-	const loadImg = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+	const loadImg = src => new Promise(res => { const im = new Image(); if (/^https?:/.test(src)) im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
 
 	/** the art pack's map textures (wall, stone, grass…), loaded once */
 	let artP = null;
 	function loadArt () {
 		if (!artP) artP = (async () => {
 			let art = {};
-			try { art = await fetch("/api/assets/map").then(r => r.json()); } catch (e) { art = {}; }
+			// an online game brings its own textures (window.DTMapArt); otherwise the art pack of this server
+			if (window.DTMapArt) art = window.DTMapArt;
+			else try { art = await fetch("/api/assets/map").then(r => r.json()); } catch (e) { art = {}; }
 			const out = {};
 			for (const [k, list] of Object.entries(art || {})) out[k] = (await Promise.all(list.map(loadImg))).filter(Boolean);
 			return out;

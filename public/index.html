@@ -5,81 +5,112 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>D&amp;D Tactics</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/home.css">
 </head>
 <body>
-<div id="lobby" class="lobby">
-	<div class="lobby__card">
-		<h1>D&amp;D Tactics</h1>
-		<p class="muted">Turn-based 5e combat on a grid, with the rules and data of 5etools.</p>
-		<div class="lobby__cols">
-			<section>
-				<h2>Dungeon Master</h2>
-				<label>Scenario <select id="scenario"></select></label>
-				<p id="scDesc" class="muted small"></p>
-				<button id="create" class="btn btn--primary">Create game</button>
-				<hr class="sep">
-				<label>…or play a dungeon <select id="dungeonSel"><option value="">(none yet: make one in Dungeons)</option></select></label>
-				<button id="createDg" class="btn btn--primary" disabled>Start dungeon</button>
-				<p class="small"><a href="/maps.html">Maps</a> · <a href="/characters.html">Characters</a> · <a href="/dungeons.html">Dungeons</a></p>
+<div id="lobby" class="home">
+	<div class="landing"><div class="landing__in">
+		<div class="landing__head">
+			<div class="brand"><div class="brand__logo">DT</div><div class="brand__name">D&amp;D Tactics</div></div>
+			<p>Turn-based 5e battles on a grid, with the rules and the data of 5etools.</p>
+		</div>
+		<div class="choices">
+			<section class="choice">
+								<h2>Dungeon Master</h2>
+				<p id="dmText">Your campaigns, maps, characters and fights. Players join with the link of a campaign.</p>
+				<div class="seg" id="dmTabs"><button type="button" data-tab="login" class="on">Log in</button><button type="button" data-tab="register">Create a DM account</button></div>
+				<form id="dmForm" class="choice__form">
+					<div id="dmFields" class="choice__fields">
+						<label class="field"><span>User name</span><input id="dmUser" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. mastermike"></label>
+						<label class="field"><span id="dmPwLabel">Password</span><input id="dmPw" type="password" autocomplete="current-password" placeholder="••••••"></label>
+						<label class="field hidden" id="dmPw2Field"><span>Password again</span><input id="dmPw2" type="password" autocomplete="new-password" placeholder="••••••"></label>
+					</div>
+					<button class="bigbtn" id="dmGo" type="submit">Log in as DM</button>
+					<div class="formerr" id="dmErr"></div>
+				</form>
 			</section>
-			<section>
-				<h2>Player</h2>
-				<label>Game code <input id="joinCode" maxlength="6" placeholder="e.g. 4F2A9C"></label>
-				<label>Your name <input id="joinName" maxlength="30" placeholder="Name"></label>
-				<button id="join" class="btn btn--primary">Join game</button>
+			<section class="choice choice--player">
+								<h2>Join a campaign</h2>
+				<p>Open or paste the link your DM gave you, then pick your hero or bring a new one.</p>
+				<form id="joinForm" class="choice__form">
+					<label class="field"><span>Campaign link</span><input id="campLink" placeholder="http://…/join/…" autocomplete="off"></label>
+					<button class="bigbtn bigbtn--blue" type="submit">Join a campaign</button>
+					<div class="formerr" id="joinErr"></div>
+					<div class="note">Got a <b>game code</b> for a quick battle instead? <button type="button" class="linkbtn" id="codeToggle">Join with a game code</button></div>
+					<div id="codeBox" class="hidden" style="display:flex;flex-direction:column;gap:8px">
+						<label class="field"><span>Game code</span><input id="joinCode" maxlength="6" placeholder="e.g. 4F2A9C"></label>
+						<label class="field"><span>Your name</span><input id="joinName" maxlength="30" placeholder="Name"></label>
+						<button class="bigbtn bigbtn--ghost" id="join" type="button">Join game</button>
+					</div>
+				</form>
 			</section>
 		</div>
-		<p id="lobbyErr" class="err"></p>
-	</div>
+		<p id="lobbyErr" class="formerr" style="text-align:center"></p>
+	</div></div>
 </div>
 
 <div id="game" class="game hidden">
 	<header class="top">
+		<button id="btnLog" class="btn btn--sm top__ico" title="Show / hide the combat log">☰ Log</button>
 		<div class="top__title"><b id="scName"></b> <span id="roundInfo" class="muted"></span></div>
 		<div class="top__mid" id="turnBanner"></div>
+		<span id="dmQuick" class="top__quick hidden">
+			<button id="btnStart" class="btn btn--sm btn--primary">Start combat</button>
+			<button id="btnPause" class="btn btn--sm">Pause AI</button>
+			<button id="btnConfirm" class="btn btn--sm" title="Automatic creatures act by themselves, then wait for you to press End turn (time to read the log and narrate)">Confirm turns</button>
+			<span class="undo">
+				<button class="btn btn--sm" data-undo="0" title="Back to the start of the current turn">↶ Turn</button>
+				<button class="btn btn--sm" data-undo="1" title="Back one turn">↶ 1</button>
+				<button class="btn btn--sm" data-undo="2" title="Back two turns">↶ 2</button>
+			</span>
+			<button id="btnSpawn" class="btn btn--sm">+ Creature</button>
+			<button id="btnNext" class="btn btn--sm btn--primary hidden">Next fight ▶</button>
+		</span>
+		<button id="btnDetails" class="btn btn--sm top__ico top__det" title="Details of the selected creature">ⓘ</button>
+		<button id="btnMenu" class="btn btn--sm top__menu" aria-label="Menu" title="More">⋯</button>
 		<div class="top__right">
+			<a id="btnLeave" class="btn btn--sm hidden" href="/" title="Back to the campaign page">⌂ Campaign</a>
 			<span id="roomInfo" class="muted small"></span>
 			<span id="dmTools" class="hidden">
+				<a class="btn btn--sm" href="/dm.html" title="DM home: campaigns, characters, maps">⌂ Home</a>
 				<button id="btnInvite" class="btn btn--sm">Copy player link</button>
-				<button id="btnStart" class="btn btn--sm btn--primary">Start combat</button>
-				<button id="btnPause" class="btn btn--sm">Pause AI</button>
-				<span class="undo">
-					<button class="btn btn--sm" data-undo="0" title="Back to the start of the current turn">↶ Turn</button>
-					<button class="btn btn--sm" data-undo="1" title="Back one turn">↶ 1</button>
-					<button class="btn btn--sm" data-undo="2" title="Back two turns">↶ 2</button>
-				</span>
+				<button id="btnNewLink" class="btn btn--sm hidden" title="A new online player link: the old one stops working">↻ New player link</button>
+				<button id="btnEndOnline" class="btn btn--sm hidden" title="Save the party into the campaign and close the online session">End online session</button>
 				<span id="dgTools" class="hidden">
 					<a id="dgBoard" class="btn btn--sm" href="#" title="Back to the dungeon board (the party's status is saved there)">⌂ Board</a>
 					<span id="dgInfo" class="muted small"></span>
 					<button id="btnShort" class="btn btn--sm" title="Short rest between fights">Short rest</button>
 					<button id="btnLong" class="btn btn--sm" title="Long rest between fights">Long rest</button>
 					<button id="btnEndRest" class="btn btn--sm hidden">End rest</button>
-					<button id="btnNext" class="btn btn--sm btn--primary">Next fight ▶</button>
 				</span>
-				<button id="btnSpawn" class="btn btn--sm">Add creature</button>
 				<button id="btnReset" class="btn btn--sm">Reset</button>
 			</span>
 			<button id="btnLibChar" class="btn btn--sm" title="A character from the Characters page">Add character</button>
-			<label class="btn btn--sm">Import character<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+			<label class="btn btn--sm" id="btnImport">Import character<input id="importFile" type="file" accept=".json,application/json" hidden></label>
 		</div>
 	</header>
-	<aside class="left">
-		<h3>Initiative</h3>
-		<div id="order" class="order"></div>
+	<aside class="logp" id="logPanel">
+		<div class="logp__head"><h3>Combat log</h3><button class="btn btn--sm" id="btnLogClose" title="Hide the log">«</button></div>
+		<div id="log" class="log"></div>
 	</aside>
 	<main class="center">
 		<canvas id="map"></canvas>
+		<div class="turnbar" id="turnbar"><div id="order" class="order"></div></div>
+		<div id="castbox" class="castbox hidden"></div>
 		<div id="toast" class="toast hidden"></div>
 		<div id="hint" class="hint"></div>
 		<a id="credit" class="credit hidden" href="https://www.forgotten-adventures.net" target="_blank" rel="noopener">Tokens and map assets: Forgotten Adventures</a>
 	</main>
-	<aside class="right">
-		<div id="actions" class="panel"></div>
+	<aside class="right" id="detailsPanel">
+		<button class="btn btn--sm drawer__close" id="btnDetClose" title="Close">✕</button>
 		<div id="info" class="panel"></div>
-		<div class="panel panel--log"><h3>Combat log</h3><div id="log" class="log"></div></div>
 	</aside>
+	<footer class="abar" id="actions"></footer>
+	<div class="scrim hidden" id="scrim"></div>
 </div>
 <script src="/maprender.js"></script>
+<script src="/touch.js"></script>
+<script src="/online.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

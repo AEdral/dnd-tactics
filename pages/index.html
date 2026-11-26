@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D&amp;D Tactics __TAG__ — turn-based D&amp;D 5e battles in the browser</title>
+<meta name="description" content="Turn-based D&amp;D 5e (2014) tactical battles in the browser: the DM builds campaigns, the players join with a link. Self-hosted with Docker or Helm.">
+<style>
+	:root { --bg: #16130f; --panel: #221d17; --panel2: #2b241c; --line: #4a3d2e; --text: #eadfcb; --muted: #a8977c; --gold: #d7a548; --blue: #4f8fd6; }
+	* { box-sizing: border-box; }
+	html { scroll-behavior: smooth; }
+	body { margin: 0; color: var(--text); font: 16px/1.55 "Segoe UI", system-ui, sans-serif;
+		background: radial-gradient(1200px 600px at 15% -10%, rgba(215,165,72,.16), transparent 60%), radial-gradient(900px 500px at 110% 40%, rgba(79,143,214,.10), transparent 60%), var(--bg); }
+	a { color: var(--gold); }
+	h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; font-weight: normal; margin: 0 0 10px; }
+	.wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+	header.top { position: sticky; top: 0; z-index: 5; backdrop-filter: blur(10px); background: rgba(22,19,15,.8); border-bottom: 1px solid var(--line); }
+	header.top .wrap { display: flex; align-items: center; gap: 16px; height: 58px; }
+	.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); font-family: Georgia, serif; font-size: 20px; }
+	.logo { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(135deg, #d7a548, #8a5a1c); font-size: 14px; font-weight: bold; color: #1b1408; }
+	header nav { margin-left: auto; display: flex; gap: 4px; overflow-x: auto; }
+	header nav a { color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
+	header nav a:hover { color: var(--text); background: rgba(255,255,255,.05); }
+	.hero { padding: 60px 0 30px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center; }
+	.hero h1 { font-size: 46px; line-height: 1.1; }
+	.hero p { color: var(--muted); font-size: 18px; margin: 0 0 22px; }
+	.badges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+	.badge { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: rgba(255,255,255,.04); }
+	.badge--v { color: #9be29b; border-color: rgba(90,163,90,.5); background: rgba(90,163,90,.12); }
+	.btns { display: flex; gap: 10px; flex-wrap: wrap; }
+	.btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 12px; font-weight: 600; text-decoration: none; }
+	.btn--gold { background: linear-gradient(135deg, #e0b25a, #b9832f); color: #1b1408; box-shadow: 0 8px 22px rgba(215,165,72,.25); }
+	.btn--ghost { border: 1px solid var(--line); color: var(--text); }
+	.btn--ghost:hover { border-color: var(--gold); }
+	.shot { border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(0,0,0,.55); width: 100%; height: auto; display: block; background: #0d0b09; }
+	section { padding: 44px 0; }
+	section > .wrap > h2 { font-size: 32px; }
+	.lead { color: var(--muted); max-width: 760px; margin: 0 0 24px; }
+	.feats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+	.feat { background: linear-gradient(180deg, rgba(43,36,28,.9), rgba(32,27,21,.9)); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+	.feat b { display: block; font-family: Georgia, serif; font-size: 18px; margin-bottom: 6px; font-weight: normal; }
+	.feat span { color: var(--muted); font-size: 14px; }
+	.gallery { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: start; }
+	.gallery figure { margin: 0; }
+	.gallery figcaption { color: var(--muted); font-size: 13px; margin-top: 6px; }
+	.gallery .col { display: grid; gap: 16px; }
+	.phone { max-width: 260px; margin: 0 auto; border-radius: 26px; }
+	.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+	.tabs button { background: var(--panel); border: 1px solid var(--line); color: var(--muted); padding: 8px 14px; border-radius: 10px; cursor: pointer; font: inherit; }
+	.tabs button.on { color: var(--text); border-color: var(--gold); background: rgba(215,165,72,.14); }
+	.pane { display: none; }
+	.pane.on { display: block; }
+	.pane p { color: var(--muted); margin: 10px 0; }
+	pre { position: relative; background: #0d0b09; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; margin: 10px 0; font: 14px/1.5 ui-monospace, "SF Mono", Consolas, monospace; color: #cfe3ff; }
+	pre .copy { position: absolute; top: 8px; right: 8px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 3px 10px; cursor: pointer; font: 12px "Segoe UI", system-ui, sans-serif; }
+	pre .copy:hover { color: var(--text); border-color: var(--gold); }
+	.steps { counter-reset: s; display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+	.steps li { counter-increment: s; position: relative; padding: 12px 14px 12px 54px; background: rgba(0,0,0,.2); border: 1px solid var(--line); border-radius: 12px; }
+	.steps li::before { content: counter(s); position: absolute; left: 14px; top: 11px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: #1b1408; font-weight: 700; }
+	.note { border-left: 3px solid var(--gold); background: rgba(215,165,72,.08); padding: 10px 14px; border-radius: 0 10px 10px 0; color: var(--muted); }
+	table { border-collapse: collapse; width: 100%; font-size: 14px; }
+	td, th { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+	th { color: var(--muted); font-weight: 500; }
+	code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: .92em; color: #cfe3ff; }
+	footer { padding: 30px 0 50px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); margin-top: 30px; }
+	@media (max-width: 860px) {
+		.hero { grid-template-columns: 1fr; padding-top: 30px; }
+		.hero h1 { font-size: 34px; }
+		.feats { grid-template-columns: 1fr; }
+		.gallery { grid-template-columns: 1fr; }
+		header nav { display: none; }
+	}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+	<a class="brand" href="#"><span class="logo">DT</span>D&amp;D Tactics</a>
+	<nav><a href="#features">Features</a><a href="#screens">Screens</a><a href="#install">Install</a><a href="#start">First steps</a><a href="https://github.com/__REPO__">GitHub</a></nav>
+</div></header>
+
+<div class="wrap hero">
+	<div>
+		<div class="badges"><span class="badge badge--v">Latest: __TAG__</span><span class="badge">released __DATE__</span><span class="badge">D&amp;D 5e · 2014 rules</span></div>
+		<h1>Turn-based D&amp;D battles, in the browser.</h1>
+		<p>The Dungeon Master builds campaigns, maps and fights; the players join with a link and play their hero on a grid,
+			with the official 2014 rules and the data of 5etools. Self-hosted: one Docker container or a Helm chart.</p>
+		<div class="btns"><a class="btn btn--gold" href="#install">Install __TAG__</a><a class="btn btn--ghost" href="https://github.com/__REPO__">Source code</a></div>
+	</div>
+	<img class="shot" src="img/game.webp" alt="A fight on the forest road: initiative on the left, the map, the hero's actions on the right" width="1440" height="900">
+</div>
+
+<section id="features"><div class="wrap">
+	<h2>What's in it</h2>
+	<p class="lead">A tactics game built on the rules as written: no house rules. Everything the DM needs to run a campaign, and a page for players to join it.</p>
+	<div class="feats">
+		<div class="feat"><b>Rules as written</b><span>Actions, bonus actions and reactions, opportunity attacks, cover, conditions, concentration, death saves, spell slots and class features of the 2014 PHB.</span></div>
+		<div class="feat"><b>Campaigns in levels</b><span>A campaign is a series of levels, each with one or more fights in parallel. The party keeps hit points and resources between fights; short and long rests.</span></div>
+		<div class="feat"><b>Players join with a link</b><span>Each campaign has an invite link. Players pick a hero (or build one in the 5etools builder) and enter the fight. A new link sends unwanted players out.</span></div>
+		<div class="feat"><b>Map editor &amp; fight manager</b><span>Draw battle maps square by square, place creatures from the whole bestiary or your NPC folder, set the light.</span></div>
+		<div class="feat"><b>DM accounts</b><span>Each DM has a login and their own campaigns and maps; characters are shared. Undo up to two turns, pause the AI, add creatures mid-fight.</span></div>
+		<div class="feat"><b>Online games</b><span>Play with friends anywhere: the DM's app sends the fight to a free session server on Cloudflare, the players open a link from any computer or phone — nothing to install. Every page works on a phone too.</span></div>
+	</div>
+</div></section>
+
+<section id="screens"><div class="wrap">
+	<h2>Screens</h2>
+	<div class="gallery">
+		<div class="col">
+			<figure><img class="shot" src="img/board.webp" alt="The campaign board with its levels of fights" loading="lazy" width="1440" height="900"><figcaption>The campaign board: levels of fights, the party's status, the NPC folder.</figcaption></figure>
+			<figure><img class="shot" src="img/dmhome.webp" alt="The DM home" loading="lazy" width="1440" height="900"><figcaption>The DM home: campaigns with their player link, characters, maps, quick battles.</figcaption></figure>
+		</div>
+		<div class="col">
+			<figure><img class="shot phone" src="img/phone.webp" alt="A fight on a phone" loading="lazy" width="390" height="844"><figcaption style="text-align:center">On a phone.</figcaption></figure>
+			<figure><img class="shot" src="img/landing.webp" alt="The start page" loading="lazy" width="1440" height="900"><figcaption>Log in as DM, or join a campaign.</figcaption></figure>
+		</div>
+	</div>
+</div></section>
+
+<section id="install"><div class="wrap">
+	<h2>Install __TAG__</h2>
+	<p class="lead">The game is a small Node server (no dependencies). Everything it saves — DM accounts, campaigns, maps, characters, games — lives in one folder, <code>/data</code> in the container.</p>
+	<div class="tabs" role="tablist">
+		<button class="on" data-pane="docker">Docker</button><button data-pane="compose">Docker Compose</button><button data-pane="helm">Kubernetes (Helm)</button><button data-pane="node">From source</button>
+	</div>
+	<div class="pane on" id="docker">
+		<pre><code>docker run -d --name dnd-tactics -p 3080:80 -v dnd-tactics-data:/data __IMAGE__:__TAG__</code></pre>
+		<p>Open <code>http://localhost:3080</code>. Players on your network use <code>http://&lt;your-computer&gt;:3080</code>. Images for amd64 and arm64 (Raspberry Pi, Apple silicon); <code>:latest</code> is always the newest release.</p>
+	</div>
+	<div class="pane" id="compose">
+<pre><code>services:
+  dnd-tactics:
+    image: __IMAGE__:__TAG__
+    ports:
+      - "3080:80"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped</code></pre>
+		<p><code>docker compose up -d</code>, then open <code>http://localhost:3080</code>. Your data is in <code>./data</code>.</p>
+	</div>
+	<div class="pane" id="helm">
+		<pre><code>helm install dnd-tactics __CHART__ --version __VERSION__</code></pre>
+		<p>With an ingress (long timeouts for the WebSocket are already set for ingress-nginx):</p>
+		<pre><code>helm install dnd-tactics __CHART__ --version __VERSION__ \
+  --set ingress.enabled=true \
+  --set ingress.className=nginx \
+  --set ingress.hosts[0].host=dnd.example.com \
+  --set ingress.hosts[0].paths[0].path=/ \
+  --set ingress.hosts[0].paths[0].pathType=Prefix</code></pre>
+		<p>One replica with a 2 Gi volume (<code>persistence.*</code>); <code>app.dmSignup=off</code> closes DM sign-ups once your account exists. Upgrade with <code>helm upgrade dnd-tactics __CHART__ --version &lt;new&gt;</code>: the volume is kept.</p>
+	</div>
+	<div class="pane" id="node">
+		<pre><code>git clone https://github.com/__REPO__.git
+cd dnd-tactics
+git checkout __TAG__
+npm start</code></pre>
+		<p>Node 18 or newer. Open <code>http://localhost:3000</code>.</p>
+	</div>
+	<p class="note">The first start downloads the 5etools data (monsters, spells, classes…) and caches it, so the server needs internet access once.
+		The token and map art pack (<a href="https://www.forgotten-adventures.net">Forgotten Adventures</a>) is not included: copy its images into <code>/data/assets</code> (<code>./data/assets</code> with Compose) and restart. Without it the game draws simple tokens.</p>
+</div></section>
+
+<section id="start"><div class="wrap">
+	<h2>First steps</h2>
+	<ol class="steps">
+		<li><b>Create your DM account</b> on the start page (user name and password). The example campaign “Shadows over Millbrook” is already there, with maps, four level-3 heroes and NPCs.</li>
+		<li><b>Open the campaign board</b>: levels of fights, each with its map and creatures. Press ▷ on a fight to play it.</li>
+		<li><b>Copy the player link</b> and send it to your players: they write their name, pick a hero and enter the fight. For players outside your network press <b>Online</b> instead of ▷: the game runs online (<a href="https://github.com/__REPO__/blob/main/docs/online.md">setup</a>).</li>
+		<li><b>Start combat.</b> Players play their heroes; the DM plays the monsters (or lets the AI do it), and can undo, pause and add creatures.</li>
+		<li>Unwanted guest? <b>↻ New link</b>: the old link stops working and whoever used it is sent out.</li>
+	</ol>
+</div></section>
+
+<section><div class="wrap">
+	<h2>Release __TAG__</h2>
+	<table>
+		<tr><th>Container image</th><td><code>__IMAGE__:__TAG__</code> · <code>__IMAGE__:latest</code></td></tr>
+		<tr><th>Helm chart</th><td><code>__CHART__</code> version <code>__VERSION__</code></td></tr>
+		<tr><th>Source</th><td><a href="https://github.com/__REPO__/tree/__TAG__">github.com/__REPO__ @ __TAG__</a></td></tr>
+	</table>
+</div></section>
+
+<footer><div class="wrap">
+	D&amp;D Tactics __TAG__ · Rules and game data from the D&amp;D 5e System Reference and <a href="https://5e.tools">5etools</a>; token and map art by
+	<a href="https://www.forgotten-adventures.net">Forgotten Adventures</a> (not distributed here). Not affiliated with Wizards of the Coast.
+</div></footer>
+
+<script>
+	document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+		document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+		document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === b.dataset.pane));
+	});
+	document.querySelectorAll("pre").forEach(pre => {
+		const btn = document.createElement("button"); btn.className = "copy"; btn.textContent = "Copy";
+		btn.onclick = async () => { try { await navigator.clipboard.writeText(pre.querySelector("code").innerText); btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy"; }, 1500); } catch (e) { /* no clipboard */ } };
+		pre.append(btn);
+	});
+</script>
+</body>
+</html>

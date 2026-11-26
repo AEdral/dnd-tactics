@@ -11,11 +11,14 @@ const SC = require("./lib/scenario");
 const {load} = require("./lib/data");
 const ASSETS = require("./lib/assets");
 const LIB = require("./lib/library");
+const AUTH = require("./lib/auth");
+const SESSION = require("./lib/session");
+const ONLINE = require("./lib/online");
 
 const PORT = Number(process.env.PORT || 3000);
+const VERSION = require("./package.json").version;
 const PUB = path.join(__dirname, "public");
-const SAVES = path.join(__dirname, "saves");
-const MAX_UNDO = 2; // the DM can go back to the start of the current turn or of the 2 previous ones
+const SAVES = path.resolve(process.env.SAVES_DIR || path.join(__dirname, "saves"));
 
 const rooms = new Map();
 const code = () => crypto.randomBytes(3).toString("hex").toUpperCase();
@@ -23,15 +26,7 @@ const key = () => crypto.randomBytes(12).toString("hex");
 
 /* ---------------- rooms ---------------- */
 
-function snapshotKey (st) { return `${st.round}:${st.turn}`; }
-function record (room) {
-	const st = room.st;
-	if (st.phase !== "combat") return;
-	const k = snapshotKey(st);
-	if (room.history.length && room.history[room.history.length - 1].k === k) return;
-	room.history.push({k, round: st.round, name: E.current(st)?.name, state: JSON.stringify(st)});
-	while (room.history.length > MAX_UNDO + 1) room.history.shift();
-}
+const {record, view} = SESSION;
 
 function save (room) {
 	try { fs.mkdirSync(SAVES, {recursive: true}); fs.writeFileSync(path.join(SAVES, `${room.code}.json`), JSON.stringify({...room, clients: undefined, timer: undefined, dgTimer: undefined})); } catch (e) { /* best effort */ }
@@ -50,50 +45,43 @@ async function createRoom (scenarioId, dungeonId = null, fight = 0) {
 	if (dungeonId) {
 		const d = LIB.get("dungeons", dungeonId);
 		if (!d || !d.fights?.length) throw new Error("This dungeon has no fights");
+		require("./lib/dungeon").normalize(d);
 		const party = (d.party || []).map(id => LIB.get("characters", id)).filter(Boolean);
-		fight = Math.max(0, Math.min(d.fights.length - 1, Number(fight) || 0));
+		fight = require("./lib/dungeon").fightIndex(d, fight);
 		st = await SC.buildFight(d, fight, {party});
 		dungeon = {id: d.id, index: fight, start: JSON.stringify(st.units.filter(u => u.side === "party"))};
 	} else st = await SC.build(scenarioId);
 	const room = {code: code(), dmKey: key(), scenarioId: dungeonId ? null : scenarioId, dungeon, st, history: [], clients: new Set(), players: {}, paused: false, timer: null};
 	rooms.set(room.code, room);
 	save(room);
+	if (dungeonId) {
+		// the campaign's players follow the DM to the new fight: the campaign link points to it, the old game sends them over
+		const d = LIB.get("dungeons", dungeonId);
+		const old = d.activeRoom && (rooms.get(d.activeRoom) || restore(d.activeRoom));
+		if (old && old.code !== room.code) { old.movedTo = room.code; for (const c of old.clients) c.ws.send(JSON.stringify({t: "moved", room: room.code})); save(old); }
+		d.activeRoom = room.code; d.activeAt = Date.now(); LIB.put("dungeons", d.id, d);
+	}
 	return room;
 }
 
-/* what each role may see */
-function view (room, who) {
-	const st = room.st;
-	const dm = who.role === "dm";
-	const units = st.units.filter(u => dm || !u.hidden).map(u => {
-		const mine = u.owner === who.id;
-		const out = {
-			id: u.id, name: u.name, side: u.side, kind: u.kind, x: u.x, y: u.y, size: u.size, ac: u.ac, speed: u.speed, auto: u.auto, owner: u.owner,
-			ownerName: room.players[u.owner]?.name || null, conditions: [...new Set(u.conditions.filter(c => !["hypnotized", "dominated", "suggested"].includes(c.name) || dm || u.side === "party").map(c => c.name))], dead: u.dead, hidden: u.hidden,
-			initiative: u.initiative != null ? Math.floor(u.initiative) : null, concentration: u.concentration?.name || null, reactionUsed: u.reactionUsed,
-			death: u.death, stable: u.stable, portrait: u.portrait || null, token: u.token || null, vision: u.vision || 60, classes: u.classes || null, cr: u.cr ?? null, pregen: !!u.pregen,
-		};
-		const full = dm || u.side === "party";
-		out.facing = u.facing || 0; out.tokenCustom = !!u.tokenDefault;
-		out.tokenScale = u.tokenScale || 1; out.sizeCat = u.sizeCat || null;
-		if (dm && u.statblock) out.statblock = u.statblock;
-		if (full && u.hitDice) out.hitDice = u.hitDice;
-		if (full) Object.assign(out, {hp: u.hp, maxHp: u.maxHp, temp: u.temp, saves: u.saves, mods: u.mods, slots: u.slots, policy: u.policy, favored: u.favored || null, sorcery: u.sorcery || null, ac: E.acOf(u), attacks: u.attacks.map(a => ({id: a.id, name: a.name, toHit: a.toHit, damage: a.damage})), spells: (u.spells || []).map(s => ({key: s.key, name: s.name, level: s.level})), specials: (u.specials || []).map(s => ({id: s.id, name: s.name, ready: s.ready}))});
-		else out.status = u.hp <= 0 ? "down" : u.hp <= u.maxHp / 2 ? "bloodied" : "healthy";
-		void mine;
-		return out;
-	});
-	const cur = E.current(st);
-	const canControl = cur && (dm || cur.owner === who.id);
-	return {
-		t: "state", you: who, room: room.code, scenario: {id: room.scenarioId, name: st.name, description: st.description, theme: st.theme},
-		dungeon: st.dungeon || null, rest: st.rest || null,
-		map: st.map, light: st.light || "bright", zones: (st.zones || []).map(z => ({kind: z.kind, owner: z.owner, area: z.area || null, point: z.point || null, name: z.name})), units, order: st.order, round: st.round, turn: st.turn, phase: st.phase, winner: st.winner || null,
-		budget: st.budget && cur ? {...st.budget, reactionUsed: cur.reactionUsed} : null, current: cur?.id || null,
-		log: st.log.slice(-120), players: room.players, paused: room.paused,
-		undo: dm ? room.history.map((h, i) => ({i, round: h.round, name: h.name})).reverse() : null,
-		options: canControl && st.phase === "combat" && !(cur.auto && !room.paused && !dm) ? E.options(st) : (canControl && dm ? E.options(st) : null),
-	};
+const inviteKey = () => crypto.randomBytes(6).toString("base64url");
+/** sends away the players of a campaign's games (after a new invite link): their heroes go back to the DM */
+function kickPlayers (dungeonId) {
+	let n = 0;
+	for (const room of rooms.values()) {
+		if (room.dungeon?.id !== dungeonId) continue;
+		const gone = new Set(Object.keys(room.players));
+		for (const c of [...room.clients]) {
+			if (c.who?.role !== "player") continue;
+			try { c.ws.send(JSON.stringify({t: "kicked", campaign: dungeonId, why: "invite"})); c.ws.close(); } catch (e) { /* gone */ }
+			room.clients.delete(c); n++;
+		}
+		for (const u of room.st.units) if (u.owner && gone.has(u.owner)) u.owner = null;
+		room.players = {};
+		E.log(room.st, "The DM made a new invite link: the players have to join again with it.");
+		broadcast(room);
+	}
+	return n;
 }
 
 function broadcast (room) {
@@ -104,7 +92,14 @@ function broadcast (room) {
 /** the party's hit points and spent resources go back into the dungeon (shown on the dungeon board), at most once a second */
 function saveDungeonSoon (room) {
 	if (room.dgTimer) return;
-	room.dgTimer = setTimeout(() => { room.dgTimer = null; try { require("./lib/dungeon").save(room.dungeon.id, room.st.units); } catch (e) { /* best effort */ } }, 1000);
+	room.dgTimer = setTimeout(() => {
+		room.dgTimer = null;
+		try {
+			const DGN = require("./lib/dungeon");
+			DGN.save(room.dungeon.id, room.st.units);
+			if (room.st.phase === "ended" && room.st.winner === "party") DGN.markWon(room.dungeon.id, room.st.dungeon?.fightId);
+		} catch (e) { /* best effort */ }
+	}, 1000);
 }
 
 /* automatic creatures act one step at a time, so everybody sees what happens */
@@ -113,19 +108,10 @@ function schedule (room, delay = 650) {
 	room.timer = setTimeout(() => runAi(room), delay);
 }
 function runAi (room) {
-	const st = room.st;
-	if (room.paused || st.phase !== "combat") return;
-	const u = E.current(st);
-	if (!u) return;
-	// downed PCs only roll their death save, then pass
-	if (u.kind === "pc" && u.hp <= 0) { E.command(st, {t: "end", uid: u.id}, {role: "dm"}); record(room); broadcast(room); schedule(room, 900); return; }
-	if (!u.auto) return;
-	const cmd = AI.step(st);
-	try { E.command(st, cmd, {role: "dm"}); }
-	catch (e) { E.log(st, `(${u.name} hesitates: ${e.message})`); try { E.command(st, {t: "end", uid: u.id}, {role: "dm"}); } catch (e2) { /* ignore */ } }
-	record(room);
+	const delay = SESSION.aiStep(room);
+	if (delay == null) return;
 	broadcast(room);
-	schedule(room, cmd.t === "end" ? 900 : 650);
+	if (delay >= 0) schedule(room, delay);
 }
 
 /* ---------------- messages ---------------- */
@@ -139,6 +125,13 @@ async function onMessage (ws, client, raw) {
 			if (!room) throw new Error("Room not found");
 			const role = msg.role === "dm" && msg.dmKey === room.dmKey ? "dm" : "player";
 			if (msg.role === "dm" && role !== "dm") throw new Error("Wrong DM key");
+			// the fights of a campaign are open only to players with its current invite link (a new link keeps the others out)
+			if (role === "player" && room.dungeon) {
+				const d = LIB.get("dungeons", room.dungeon.id);
+				if (!d || !d.invite || msg.invite !== d.invite) { ws.send({t: "kicked", campaign: room.dungeon.id, why: "invite"}); return; }
+			}
+			// a player arriving at a fight that is over: the campaign went on to another one
+			if (role === "player" && room.movedTo) { ws.send({t: "moved", room: room.movedTo}); return; }
 			const id = msg.playerId || key();
 			client.room = room; client.who = {id, role, name: String(msg.name || (role === "dm" ? "DM" : "Player")).slice(0, 30)};
 			if (role === "player") room.players[id] = {name: client.who.name};
@@ -151,60 +144,26 @@ async function onMessage (ws, client, raw) {
 		const room = client.room;
 		if (!room) throw new Error("Join a room first");
 		const st = room.st; const who = client.who; const dm = who.role === "dm";
-		switch (msg.t) {
-			case "cmd": E.command(st, msg.cmd, who); break;
+		if (!SESSION.handle(room, who, msg)) switch (msg.t) {
 			case "import": {
 				const u = SC.addPc(st, msg.char, {owner: dm ? (msg.owner || null) : who.id, auto: false});
 				E.log(st, `${u.name} joins the party${dm ? "" : ` (played by ${who.name})`}.`);
 				break;
 			}
-			case "claim": {
-				const u = E.unit(st, msg.uid);
-				if (!u || u.side !== "party") throw new Error("Can't claim that");
-				if (u.owner && u.owner !== who.id && !dm) throw new Error("Already taken");
-				u.owner = dm ? (msg.owner || null) : who.id; u.auto = dm ? u.auto : false;
-				E.log(st, `${u.name} is now played by ${room.players[u.owner]?.name || "the DM"}.`);
-				break;
-			}
-			case "release": { const u = E.unit(st, msg.uid); if (u && (u.owner === who.id || dm)) { u.owner = null; } break; }
-			case "undo": {
-				if (!dm) throw new Error("DM only");
-				const n = Math.max(0, Math.min(MAX_UNDO, Number(msg.n || 0)));
-				const idx = room.history.length - 1 - n;
-				if (idx < 0) throw new Error("Nothing to undo");
-				const restored = JSON.parse(room.history[idx].state);
-				room.history = room.history.slice(0, idx + 1);
-				for (const k of Object.keys(st)) delete st[k];
-				Object.assign(st, restored);
-				room.paused = true;
-				E.log(st, `↶ The DM rewinds to the start of ${room.history[idx]?.name || "the turn"}'s turn (round ${st.round}). Automatic creatures are paused.`, {kind: "header"});
-				break;
-			}
-			case "face": { const u = E.unit(st, msg.uid); if (!u || !(dm || u.owner === who.id)) throw new Error("Not your creature"); u.facing = ((Math.round(Number(msg.deg) || 0) % 360) + 360) % 360; break; }
-			case "pause": if (!dm) throw new Error("DM only"); room.paused = !!msg.value; break;
 			case "spawn": { if (!dm) throw new Error("DM only"); await SC.spawn(st, msg.name, msg.source, {side: msg.side || "enemy", x: msg.x, y: msg.y}); break; }
 			/* ---- dungeons: next fight, rests ---- */
 			case "nextFight": {
 				if (!dm) throw new Error("DM only");
 				if (!room.dungeon) throw new Error("Not a dungeon");
 				const d = LIB.get("dungeons", room.dungeon.id);
-				const i = room.dungeon.index + 1;
-				if (!d || i >= d.fights.length) throw new Error("That was the last fight");
+				if (!d) throw new Error("The dungeon was deleted");
+				require("./lib/dungeon").normalize(d);
+				// the fight the DM chose (a fight of the same level or of the next one), or simply the next in order
+				const i = msg.fight != null ? require("./lib/dungeon").fightIndex(d, msg.fight) : room.dungeon.index + 1;
+				if (i >= d.fights.length) throw new Error("That was the last fight");
 				room.st = await SC.buildFight(d, i, {from: st});
 				room.dungeon.index = i; room.dungeon.start = JSON.stringify(room.st.units.filter(u => u.side === "party"));
 				room.history = []; room.paused = false;
-				break;
-			}
-			case "rest": {
-				if (!dm) throw new Error("DM only");
-				if (st.phase === "combat") throw new Error("No rest during a fight");
-				if (msg.kind === "long") SC.longRest(st); else if (msg.kind === "short") SC.shortRest(st); else { st.rest = null; E.log(st, "The rest is over."); }
-				break;
-			}
-			case "hitDie": {
-				const u = E.unit(st, msg.uid);
-				if (!u || u.side !== "party" || !(dm || u.owner === who.id)) throw new Error("Not your character");
-				SC.spendHitDie(st, u, msg.faces);
 				break;
 			}
 			case "reset": {
@@ -212,7 +171,8 @@ async function onMessage (ws, client, raw) {
 				if (room.dungeon) {
 					// the same fight again, with the party as it was when the fight began
 					const d = LIB.get("dungeons", room.dungeon.id);
-					const fresh = await SC.buildFight(d, room.dungeon.index, {party: []});
+					require("./lib/dungeon").normalize(d);
+					const fresh = await SC.buildFight(d, Math.max(0, d.fights.findIndex(f => f.id === st.dungeon?.fightId)), {party: []});
 					const old = {units: JSON.parse(room.dungeon.start)};
 					SC.carryParty(old, fresh);
 					room.st = fresh; room.history = []; room.paused = false;
@@ -240,7 +200,100 @@ async function onMessage (ws, client, raw) {
 const MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"};
 const server = http.createServer(async (req, res) => {
 	const url = new URL(req.url, "http://x");
+	const user = AUTH.userOf(req); const isDm = !!user;
+	// campaigns and maps belong to the DM who made them; those without an owner (the examples) are shared
+	const mine = o => !!o && (!o.owner || o.owner === user);
+	const json = (code, o, headers = {}) => { res.writeHead(code, {"content-type": MIME[".json"], ...headers}); res.end(JSON.stringify(o)); };
+	const body = async (max = 20 * 1024 * 1024) => { const chunks = []; let n = 0; for await (const ch of req) { n += ch.length; if (n > max) throw new Error("Too large"); chunks.push(ch); } return Buffer.concat(chunks).toString("utf8"); };
 	try {
+		// for Docker / Kubernetes probes
+		if (url.pathname === "/health") return json(200, {ok: true, version: VERSION, rooms: rooms.size});
+		/* ---- DM accounts (players never log in: they join a campaign with its invite link) ---- */
+		if (url.pathname === "/api/me") {
+			// addresses of this computer on the network, for the players' links when the DM uses "localhost"
+			const lan = isDm ? Object.values(require("os").networkInterfaces()).flat().filter(n => n && n.family === "IPv4" && !n.internal).map(n => `http://${n.address}:${PORT}`) : [];
+			return json(200, {dm: isDm, user, accounts: AUTH.count() > 0, signup: AUTH.signupOpen(), lan});
+		}
+		if ((url.pathname === "/api/dm/login" || url.pathname === "/api/dm/register") && req.method === "POST") {
+			const {user: name, password} = JSON.parse(await body(10000) || "{}");
+			let u;
+			if (url.pathname.endsWith("register")) { try { u = AUTH.register(name, password); } catch (e) { return json(400, {error: e.message}); } }
+			else if (!AUTH.check(name, password)) { await new Promise(r => setTimeout(r, 600)); return json(403, {error: "Wrong user name or password"}); }
+			else u = AUTH.norm(name);
+			return json(200, {ok: true, user: u}, {"set-cookie": AUTH.setCookie(AUTH.newSession(u))});
+		}
+		if (url.pathname === "/api/dm/logout" && req.method === "POST") { AUTH.endSession(req); return json(200, {ok: true}, {"set-cookie": AUTH.clearCookie()}); }
+		if (url.pathname === "/api/dm/password" && req.method === "POST") {
+			if (!isDm) return json(403, {error: "DM only"});
+			const {old, password} = JSON.parse(await body(10000) || "{}");
+			if (!AUTH.check(user, old)) return json(403, {error: "The current password is wrong"});
+			try { AUTH.setPassword(user, password); } catch (e) { return json(400, {error: e.message}); }
+			return json(200, {ok: true}, {"set-cookie": AUTH.setCookie(AUTH.newSession(user))});
+		}
+		// the DM's pages and the changes only the DM can make
+		if (!isDm && /^\/(dm|maps|dungeons)\.html$/.test(url.pathname)) { res.writeHead(302, {location: `/?login=dm&next=${encodeURIComponent(url.pathname + url.search)}`}); res.end(); return; }
+		const dmOnly = (url.pathname === "/api/rooms" && req.method === "POST")
+			|| (/^\/api\/lib\/(maps|dungeons)\//.test(url.pathname) && req.method !== "GET")
+			|| /^\/api\/lib\/dungeons/.test(url.pathname)
+			|| (/^\/api\/lib\/characters\//.test(url.pathname) && req.method === "DELETE")
+			|| /^\/api\/dungeon\//.test(url.pathname)
+			|| /^\/api\/(online|settings)\//.test(url.pathname);
+		if (dmOnly && !isDm) return json(403, {error: "Only the DM can do that: log in as DM"});
+
+		/* ---- playing online: settings, building the fights for the session server, saving back into the campaign ---- */
+		if (url.pathname === "/api/settings/online") {
+			if (req.method === "PUT") return json(200, ONLINE.saveSettings(JSON.parse(await body(10000) || "{}")));
+			return json(200, ONLINE.settings());
+		}
+		const om = url.pathname.match(/^\/api\/online\/(build|op|sync|attach)$/);
+		if (om && req.method === "POST") {
+			const b = JSON.parse(await body(5 * 1024 * 1024) || "{}");
+			try {
+				if (om[1] === "build") return json(200, await ONLINE.build(b.dungeon, b.fight ?? 0, mine));
+				if (om[1] === "op") return json(200, await ONLINE.op(b, mine));
+				if (om[1] === "sync") return json(200, ONLINE.sync(b.dungeon, b.state || {}, mine));
+				return json(200, ONLINE.attach(b.dungeon, b.session || null, mine));
+			} catch (e) { return json(400, {error: e.message}); }
+		}
+		if (url.pathname === "/api/examples" && req.method === "POST") {
+			if (!isDm) return json(403, {error: "DM only"});
+			return json(200, {copied: LIB.seedExamples({force: true})});
+		}
+		/* ---- campaigns: what a player sees from the campaign link ---- */
+		const cm = url.pathname.match(/^\/api\/campaign\/([A-Za-z0-9_-]+)(\/join|\/invite)?$/);
+		if (cm) {
+			const d = LIB.get("dungeons", cm[1]);
+			if (!d) return json(404, {error: "This campaign doesn't exist (any more)"});
+			const owner = isDm && mine(d);
+			if (cm[2] === "/invite" && req.method === "POST") {
+				// a new invite link: the old one stops working and the players who came with it are sent away
+				if (!owner) return json(403, {error: "Only the campaign's DM can do that"});
+				d.invite = inviteKey(); LIB.put("dungeons", d.id, d);
+				return json(200, {invite: d.invite, kicked: kickPlayers(d.id)});
+			}
+			if (!d.invite) { d.invite = inviteKey(); LIB.put("dungeons", d.id, d); }
+			if (!owner && url.searchParams.get("k") !== d.invite) return json(403, {error: "This invite link is not valid any more: ask your DM for the new one", expired: true});
+			const live = d.activeRoom && (rooms.get(d.activeRoom) || restore(d.activeRoom));
+			if (cm[2] && req.method === "POST") {
+				// a player brings a character: it joins the party, and the game in progress if there is one
+				const {charId} = JSON.parse(await body(10000) || "{}");
+				const c = LIB.get("characters", charId);
+				if (!c) return json(404, {error: "Character not found"});
+				d.party = d.party || [];
+				if (!d.party.includes(c.id)) { d.party.push(c.id); LIB.put("dungeons", d.id, d); }
+				if (live && !live.st.units.some(u => u.libraryId === c.id && u.side === "party")) {
+					const u = SC.addPc(live.st, {...c, libraryId: c.id}, {auto: false});
+					E.log(live.st, `${u.name} joins the party.`);
+					broadcast(live);
+				}
+				return json(200, {ok: true, room: live ? live.code : null});
+			}
+			const party = (d.party || []).map(id => LIB.get("characters", id)).filter(Boolean)
+				.map(c => ({id: c.id, name: c.name, token: c.token || c.portrait || null, classes: (c.classes || []).map(x => `${x.name} ${x.level}`).join(" / "), status: d.status?.[c.id] ? {hp: d.status[c.id].hp, maxHp: d.status[c.id].maxHp, dead: d.status[c.id].dead} : null}));
+			return json(200, {id: d.id, name: d.name, description: d.description || "", fights: (d.fights || []).length, party,
+				room: live && !live.movedTo ? live.code : null, fight: live && !live.movedTo ? live.st.dungeon?.fight || null : null, phase: live ? live.st.phase : null});
+		}
+		if (/^\/join\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)?\/?$/.test(url.pathname)) { res.writeHead(200, {"content-type": MIME[".html"], "cache-control": "no-cache"}); fs.createReadStream(path.join(PUB, "join.html")).pipe(res); return; }
 		if (url.pathname.startsWith("/assets/")) {
 			const f = ASSETS.file(url.pathname.slice(8));
 			if (!f) { res.writeHead(404); res.end(); return; }
@@ -249,6 +302,10 @@ const server = http.createServer(async (req, res) => {
 		}
 		if (url.pathname === "/api/assets/map") { res.writeHead(200, {"content-type": MIME[".json"]}); res.end(JSON.stringify(ASSETS.mapSet())); return; }
 		if (url.pathname === "/api/assets/search") { res.writeHead(200, {"content-type": MIME[".json"]}); res.end(JSON.stringify(ASSETS.search(url.searchParams.get("q") || ""))); return; }
+		if (url.pathname === "/api/fluff") {
+			const list = await require("./lib/data").fluff(url.searchParams.get("name") || "", url.searchParams.get("source") || "MM");
+			res.writeHead(200, {"content-type": MIME[".json"], "cache-control": "max-age=3600"}); res.end(JSON.stringify(list)); return;
+		}
 		if (url.pathname === "/api/monsters") {
 			const q = (url.searchParams.get("q") || "").toLowerCase().trim();
 			const {searchMonsters} = require("./lib/data");
@@ -285,13 +342,23 @@ const server = http.createServer(async (req, res) => {
 		if (lm) {
 			const [, kind, id] = lm;
 			const json = (code, o) => { res.writeHead(code, {"content-type": MIME[".json"]}); res.end(JSON.stringify(o)); };
-			if (req.method === "GET") { if (!id) return json(200, LIB.list(kind)); const o = LIB.get(kind, id); return o ? json(200, o) : json(404, {error: "Not found"}); }
+			const owned = kind !== "characters";
+			if (req.method === "GET") {
+				// every campaign has an invite key (the end of its player link)
+				const withKey = o => { if (kind === "dungeons" && o && !o.invite) { o.invite = inviteKey(); LIB.put(kind, o.id, o); } return o; };
+				if (!id) return json(200, owned ? LIB.list(kind).filter(mine).map(withKey) : LIB.list(kind));
+				const o = withKey(LIB.get(kind, id));
+				return o && (!owned || mine(o)) ? json(200, o) : json(404, {error: "Not found"});
+			}
+			const old = id && LIB.get(kind, id);
+			if (owned && old && !mine(old)) return json(403, {error: "This belongs to another DM"});
 			if (req.method === "PUT" && id) {
 				const chunks = []; let n = 0;
 				for await (const ch of req) { n += ch.length; if (n > 20 * 1024 * 1024) return json(413, {error: "Too large"}); chunks.push(ch); }
 				const obj = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 				// the party's status of a dungeon is changed only by games and by the rests of the board, never by an editor's save
-				if (kind === "dungeons") { const old = LIB.get(kind, id); obj.status = old?.status || {}; obj.resting = old?.resting || null; }
+				if (kind === "dungeons") { obj.status = old?.status || {}; obj.resting = old?.resting || null; obj.invite = old?.invite || inviteKey(); obj.done = obj.done || old?.done || []; obj.online = old?.online; }
+				if (owned) obj.owner = old ? old.owner : user;      // a new campaign or map belongs to its DM; the shared ones stay shared
 				return json(200, LIB.put(kind, id, obj));
 			}
 			if (req.method === "DELETE" && id) { LIB.remove(kind, id); return json(200, {ok: true}); }
@@ -305,7 +372,7 @@ const server = http.createServer(async (req, res) => {
 			const b = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
 			const d = LIB.get("dungeons", dm2[1]);
 			const json = (code, o) => { res.writeHead(code, {"content-type": MIME[".json"]}); res.end(JSON.stringify(o)); };
-			if (!d) return json(404, {error: "No such dungeon"});
+			if (!d || !mine(d)) return json(404, {error: "No such dungeon"});
 			d.status = d.status || {};
 			let out = {};
 			if (dm2[2] === "rest") { if (b.kind === "long") DGN.longRest(d); else if (b.kind === "short") DGN.shortRest(d); else d.resting = null; }
@@ -353,6 +420,7 @@ const server = http.createServer(async (req, res) => {
 		if (url.pathname === "/api/rooms" && req.method === "POST") {
 			let body = ""; for await (const ch of req) body += ch;
 			const {scenario, dungeon, fight} = JSON.parse(body || "{}");
+			if (dungeon && !mine(LIB.get("dungeons", dungeon))) { res.writeHead(404, {"content-type": MIME[".json"]}); res.end(JSON.stringify({error: "No such campaign"})); return; }
 			const room = await createRoom(scenario || "ambush", dungeon || null, fight || 0);
 			res.writeHead(200, {"content-type": MIME[".json"]}); res.end(JSON.stringify({code: room.code, dmKey: room.dmKey})); return;
 		}
@@ -372,9 +440,10 @@ attach(server, ws => {
 });
 
 console.log(`Art assets: ${ASSETS.scan()} images in ${ASSETS.DIR}`);
+if (LIB.isEmpty()) console.log(`First start: ${LIB.seedExamples()} example files copied into ./library (campaign, maps, heroes)`);
 load().then(() => {
 	server.listen(PORT, () => {
-		console.log(`D&D Tactics running on http://localhost:${PORT}`);
+		console.log(`D&D Tactics ${VERSION} running on http://localhost:${PORT}`);
 		console.log("Players on your network can join with http://<your-ip>:" + PORT);
 	});
 }).catch(e => { console.error("Could not load the 5etools data:", e.message); process.exit(1); });
