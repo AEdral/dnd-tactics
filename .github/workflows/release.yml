@@ -191,9 +191,6 @@ jobs:
   pages:
     needs: release
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -226,6 +223,14 @@ jobs:
         with:
           path: _site
 
+  # deploying in its own job: right after an upload, GitHub's list of the run's artifacts can still miss it
+  pages-deploy:
+    needs: pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
