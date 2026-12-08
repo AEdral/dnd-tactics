@@ -1,0 +1,158 @@
+{
+ "id": "tpl-pc-monk",
+ "schema": 2,
+ "name": "Kiri Windstep",
+ "player": "",
+ "alignment": "",
+ "xp": 0,
+ "portrait": "",
+ "appearance": {
+  "age": "",
+  "height": "",
+  "weight": "",
+  "eyes": "",
+  "hair": "",
+  "skin": "",
+  "gender": "",
+  "faith": ""
+ },
+ "settings": {
+  "abilityMethod": "standard",
+  "hpMethod": "fixed",
+  "optionalFeatures": true
+ },
+ "race": {
+  "name": "Human",
+  "source": "PHB"
+ },
+ "subrace": null,
+ "background": null,
+ "classes": [
+  {
+   "name": "Monk",
+   "source": "PHB",
+   "subclass": {
+    "name": "Way of the Open Hand",
+    "source": "PHB",
+    "shortName": "Open Hand"
+   },
+   "level": 3
+  }
+ ],
+ "base": {
+  "str": 10,
+  "dex": 15,
+  "con": 13,
+  "int": 8,
+  "wis": 14,
+  "cha": 12
+ },
+ "extra": {
+  "str": 0,
+  "dex": 0,
+  "con": 0,
+  "int": 0,
+  "wis": 0,
+  "cha": 0
+ },
+ "rolls": [],
+ "choices": {
+  "cls0:prof>skill": [
+   "acrobatics",
+   "insight"
+  ],
+  "cls0:prof>tool": [
+   "flute"
+  ],
+  "origin>ability": {
+   "opt": 0,
+   "picks": [
+    "dex",
+    "con"
+   ]
+  }
+ },
+ "skills": {},
+ "saveExtra": {},
+ "profsExtra": "",
+ "languagesExtra": "",
+ "extraFeats": [],
+ "spells": [],
+ "inventory": [
+  {
+   "id": "mxf327qsr03a3m",
+   "name": "Shortsword",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d6",
+    "dmgType": "P",
+    "property": [
+     "F",
+     "L"
+    ],
+    "weight": 2,
+    "value": 1000,
+    "rarity": "none",
+    "weaponCategory": "martial",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327qs5d7m1j",
+   "name": "Dart",
+   "source": "PHB",
+   "qty": 10,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "R",
+    "dmg1": "1d4",
+    "dmgType": "P",
+    "property": [
+     "F",
+     "T"
+    ],
+    "weight": 0.25,
+    "value": 5,
+    "range": "20/60",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  }
+ ],
+ "currency": {
+  "cp": 0,
+  "sp": 0,
+  "ep": 0,
+  "gp": 0,
+  "pp": 0
+ },
+ "startingEquipment": {},
+ "hp": {
+  "current": null,
+  "temp": 0,
+  "maxOverride": null,
+  "bonus": 0,
+  "rolls": {}
+ },
+ "misc": {
+  "ac": 0,
+  "init": 0,
+  "speed": 0
+ },
+ "tracking": {
+  "slotsUsed": {},
+  "hitDiceUsed": 0,
+  "deathSuccess": 0,
+  "deathFail": 0,
+  "inspiration": false
+ },
+ "notes": "Monk (Way of the Open Hand). Attack, then Martial Arts or Flurry of Blows (1 ki) as a bonus action; Flurry hits knock enemies prone. Stunning Strike from level 5.",
+ "createdAt": 1796757562036,
+ "updatedAt": 1796688000000
+}

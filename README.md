@@ -70,12 +70,37 @@ party's status goes back into the campaign on the DM's computer. On the campaign
 ▷ on your own server. Setup (Cloudflare account, two GitHub secrets, one setting in the DM home) and details:
 **[docs/online.md](docs/online.md)**.
 
+## DM from an Android phone
+
+The DM's server also runs on an Android phone, with **Termux** (a free Linux terminal for Android):
+
+1. Install Termux from F-Droid (https://f-droid.org/packages/com.termux/) or from its GitHub releases
+   (https://github.com/termux/termux-app/releases).
+2. In Termux:
+   ```bash
+   pkg update && pkg install -y git
+   git clone https://github.com/AEdral/dnd-tactics.git
+   cd dnd-tactics
+   bash start.sh
+   ```
+   The first time `start.sh` installs Node.js; then it starts the server, keeps it running with the screen off
+   (wake lock) and opens the browser on `http://localhost:3000`. Next times: `cd dnd-tactics && bash start.sh`
+   (`git pull` first to update). Stop it with CTRL + C (the CTRL key is above the keyboard).
+3. Players: on the same Wi-Fi, or connected to the **phone's hotspot**, with the address `start.sh` prints
+   (`http://<phone-ip>:3000`); from anywhere with the **Online** games (Cloudflare session server).
+
+The art pack is not in the repository: copy its images into `dnd-tactics/assets` on the phone (e.g. with
+`termux-setup-storage` and `cp -r ~/storage/downloads/assets ~/dnd-tactics/`), or play with the plain tokens.
+If the players' address is not shown (recent Android versions hide it from apps), read the phone's IP in
+*Settings → Wi-Fi → network details* and start with `LAN_IP=<that ip> bash start.sh`.
+`start.sh` works on Linux and macOS too.
+
 ## Start from source
 
 Requires **Node.js 18+** and nothing else (no `npm install`).
 
 ```
-node server.js          # or double-click start.bat on Windows
+node server.js          # or start.bat (Windows, double-click) / bash start.sh (Linux, macOS, Android)
 ```
 
 Open <http://localhost:3000>. The first start downloads the 5etools data it needs into `cache/`
@@ -219,12 +244,49 @@ Misty Step, summons, Stinking Cloud and Spirit Guardians stay visible while they
   Every attack/save/area/healing spell is automated from its 5etools data; utility spells are logged for the DM.
 - **Reactions are automatic**, set per character in its card: opportunity attacks, Shield when it turns a hit into a miss,
   Counterspell for enemy spells of a chosen level or higher, Favored by the Gods (Divine Soul) on a failed save or a missed attack.
-- Other features: Genie's Wrath, Agonizing Blast, Sneak Attack, Second Wind, Cunning Action, Tabaxi Feline Agility and Cat's Claws.
+- More spells with their PHB rules: Blade Ward, True Strike, Resistance, Spare the Dying, Thorn Whip (pull), Shillelagh,
+  Armor of Agathys, False Life, Heroism, Color Spray, Compelled Duel, Expeditious Retreat, Longstrider, Protection from Evil
+  and Good, Divine Favor, Chromatic Orb (damage type), Guiding Bolt (advantage on the next attack), Witch Bolt (1d12 each turn),
+  Hellish Rebuke (automatic reaction), Thunderwave (push), Enlarge/Reduce, Flame Blade, Heat Metal, Melf's Acid Arrow,
+  Aid, Barkskin, Enhance Ability, Lesser Restoration, Magic Weapon, Mirror Image, Ray of Enfeeblement, Warding Bond,
+  See Invisibility, Beacon of Hope, Bestow Curse, Call Lightning, Crusader's Mantle, Elemental Weapon, Vampiric Touch,
+  Dispel Magic, Protection from Energy, Revivify, Conjure Animals, Banishment, Dimension Door, Fire Shield, Phantasmal Killer.
+  **Lingering areas**: Cloud of Daggers, Moonbeam (moved with an action), Flaming Sphere (moved and rammed with a bonus action),
+  Spike Growth (damage for every 5 ft. walked), Hunger of Hadar, Evard's Black Tentacles, Cloudkill, Sleet Storm.
+  **Smites and strikes** are readied with the bonus action and hit with the next weapon attack: Searing, Thunderous, Wrathful,
+  Branding, Blinding, Staggering and Banishing Smite, Ensnaring Strike, Hail of Thorns, Lightning Arrow.
+- Other features: Genie's Wrath, Agonizing Blast, Second Wind, Cunning Action, Tabaxi Feline Agility and Cat's Claws.
+
+### Class features
+
+Every PHB class plays its features in the **Class features** group of the action bar (uses left are shown next to the
+action pills, and come back with a short or long rest as the rules say):
+
+| Class | What the game plays |
+|---|---|
+| Barbarian | Rage (+damage, resistance to B/P/S, advantage on STR saves), Reckless Attack, Danger Sense; Berserker: Frenzy (bonus attack) |
+| Bard | Bardic Inspiration (the die is added by itself to a failed save or a missed attack when it can change it); Lore: Cutting Words (reaction) |
+| Cleric | Channel Divinity: Turn Undead and Destroy Undead; Life: Disciple of Life, Preserve Life |
+| Druid | Wild Shape into a beast (CR and movement limits; back to the druid at 0 HP, extra damage carries over); Moon: bonus action, Combat Wild Shape healing |
+| Fighter | Second Wind, Action Surge, Extra Attack; Champion: critical hits on 19-20 |
+| Monk | Martial Arts (DEX, martial arts die, bonus unarmed strike), Ki: Flurry of Blows, Patient Defense, Step of the Wind, Stunning Strike; Deflect Missiles; Open Hand Technique |
+| Paladin | Lay on Hands, Divine Smite (never / on critical hits / on every hit: *On hit* in the bar), Devotion: Sacred Weapon, Turn the Unholy |
+| Ranger | Hunter: Colossus Slayer |
+| Rogue | Sneak Attack, Cunning Action, Steady Aim, Uncanny Dodge (reaction), Evasion |
+| Sorcerer | Font of Magic and every Metamagic |
+| Warlock | Agonizing Blast; Fiend: Dark One's Blessing |
+| Wizard | Arcane Recovery (on a short rest); Evocation: Sculpt Spells (allies in your evocation areas are spared) |
+
+The automatic heroes use them too (rage before charging, Flurry with ki to spare, Lay on Hands on a fallen friend...).
+`node tools/playtest.js [class] [fights]` plays every class at levels 1, 3 and 5 next to a fighter and reports what was used
+and any error.
 
 ### DM tools
 
-- **↶ Turn / ↶ 1 / ↶ 2**: go back to the start of the current turn or of the previous one or two turns. After an undo the
-  automatic creatures are paused (*Resume AI*).
+- **↶ Undo** (DM only): if something happened in the current turn, it goes back to the start of this turn (*↶ Undo turn*);
+  if nothing happened yet, to the start of the previous creature's turn (*↶ Previous turn*). Press it again to keep going
+  back (up to 12 turns). After an undo the automatic creatures are paused (*Resume AI*). It also works after the server
+  restarts and in online games.
 - Select any token to change HP, toggle conditions, switch it between automatic and manual, hide it, assign it to a player or remove it.
 - *Reset* restarts the scenario (imported characters are kept).
 
@@ -269,6 +331,20 @@ The first time the server starts with an empty `library/`, it copies in the exam
 | **Maps** | `examples/maps/ex-map-*.json` | a dark goblin cave (water, rubble, stairs), a lit forest road (trees, brush, a stream with a wooden bridge), a dark ruined chapel (wooden floor, pews, doors, side rooms) |
 | **Characters** (level 3, 5etools Characters format) | `examples/characters/ex-pc-*.json` | Thorin Ashbeard (Dwarf Paladin, Devotion), Lyra Swiftarrow (Wood Elf Ranger, Hunter), Mordai Vex (Tiefling Warlock, Fiend, Pact of the Tome), Wren Tumblefoot (Gnome Bard, Lore) |
 
+**Templates and ready-made heroes** (`tools/make-templates.js`, copied into the library at the next start of the server):
+
+| Campaign template | Party | Fights |
+|---|---|---|
+| **The Kobold Warren** | 4 × level 1: fighter, cleric, rogue, wizard | kobolds in the tunnels, giant rats in the nest, Chief Snagtooth and his centipede |
+| **Arena of Trials** | 4 × level 3: barbarian, monk, druid, bard | a goblin pack, the bone gate (undead: Turn Undead), the arena champion |
+| **The Sunken Temple** | 4 × level 5: paladin, ranger, sorcerer, warlock | sahuagin raiders, ghouls and ghasts, Vithrax the young black dragon |
+
+Plus a ready-made hero of level 3 for every class (*Characters*): Kael Stonefist (Half-Orc Barbarian), Lirael Songweaver
+(Halfling Bard), Sister Maren (Dwarf Cleric), Thistle Greenbough (Wood Elf Druid), Sir Aldric Vane (Human Fighter),
+Kiri Windstep (Human Monk), Seraphine Dawnshield (Human Paladin), Oren Thorne (Wood Elf Ranger), Sable Quickfingers
+(Halfling Rogue), Ignis Varr (Tiefling Sorcerer), Corvin Ashe (Human Warlock), Elara Quill (Gnome Wizard). Swap any of
+them into a campaign's party on its board. An example you deleted does not come back by itself (only with *Restore the examples*).
+
 They are made by `node tools/make-examples.js`, which also checks that every creature stands on a free square: change it
 to make your own starting set. In a map, each row of `tiles` is a line of squares:
 `.` floor, `,` dirt, `=` wooden floor, `#` wall, `D` door, `~` shallow water, `W` deep water, `r` rubble, `x` brush,
@@ -286,12 +362,22 @@ save into the `library/` folder of the game (one JSON per map, character and dun
 - *Pictures* places any image of the `assets` folder on the map (furniture, statues, trees… from map packs): only decoration,
   what blocks is the terrain under it. Move / edit: drag, Q/E rotate, +/- size, Del delete.
 - *Party start* marks where the heroes appear. Look (dungeon stone or outdoor grass), light (bright or darkness), size up to 80×80.
-- Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S save. A new map can start empty or from one of the two scenarios.
+- Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S save. A new map can be **generated** ready to use (a cave, dungeon rooms with
+  doors, a forest clearing, a road with a stream and a bridge: the heroes' starting squares included), or start empty or
+  from one of the two scenarios.
 
 **Characters** — the character builder and sheet of the *5etools Characters* extension, the same code, running on the game
 server (5etools data and look are downloaded from 5e.tools once and cached in `cache/`). Rules default to 2014 only.
 Each character can have a **top-down token** (*Token…*): it is the picture used on the battle map. In a game, *Add character*
 brings one of them in (DM or players).
+
+**Guided creation** — *+ New campaign* asks how to start: from a **template** (your own copy of it, ready to play) or empty.
+An empty campaign shows the **first steps** on its board until it is ready: choose the heroes, add a fight, check the
+creatures, send the link. In the *Character manager*, **Add a ready-made hero** makes a hero of any class at any level
+(1-20) with its choices, spells and equipment filled in. **+ Fight** asks three things: the map, how hard (easy, medium,
+hard, deadly for the party, with the DMG 2014 rules) and who (goblins, undead, bandits, a dragon…): the creatures are
+chosen and placed on the far side of the map, then the Fight manager opens to adjust them. Every fight shows its
+**difficulty** for the party (on the card and in the Fight manager).
 
 **Dungeons** — a board per dungeon:
 - at the top, the **party status**: every hero of the party with hit points, temporary HP and hit dice left, as they were
@@ -345,7 +431,8 @@ lib/dungeon.js       the party's status saved in a dungeon, rests on the board
 public/characters.html + public/cs5e/   character builder: files of the 5etools Characters extension
                      (store-web.js, ui-app-web.js, main-web.js replace its Chrome-only parts)
 scenarios/           scenarios and pre-generated heroes
-examples/            the example campaign, maps and heroes (copied into the library on the first start)
+examples/            the example campaign, the campaign templates, maps and heroes (copied into the library)
+lib/heroes.js      the ready-made heroes of every class   tools/playtest.js   the class playtest
 Dockerfile           the server image (/data volume)       docker-compose.yml   local container on port 3080
 helm/dnd-tactics/    Kubernetes chart (deployment, service, ingress, volume)
 .github/workflows/   release.yml: tag v* → image + chart on GHCR, project page on GitHub Pages

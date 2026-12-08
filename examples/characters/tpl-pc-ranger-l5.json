@@ -1,0 +1,217 @@
+{
+ "id": "tpl-pc-ranger-l5",
+ "schema": 2,
+ "name": "Oren Thorne",
+ "player": "",
+ "alignment": "",
+ "xp": 0,
+ "portrait": "",
+ "appearance": {
+  "age": "",
+  "height": "",
+  "weight": "",
+  "eyes": "",
+  "hair": "",
+  "skin": "",
+  "gender": "",
+  "faith": ""
+ },
+ "settings": {
+  "abilityMethod": "standard",
+  "hpMethod": "fixed",
+  "optionalFeatures": true
+ },
+ "race": {
+  "name": "Elf",
+  "source": "PHB"
+ },
+ "subrace": {
+  "name": "Wood",
+  "source": "PHB"
+ },
+ "background": null,
+ "classes": [
+  {
+   "name": "Ranger",
+   "source": "PHB",
+   "subclass": {
+    "name": "Hunter",
+    "source": "PHB",
+    "shortName": "Hunter"
+   },
+   "level": 5
+  }
+ ],
+ "base": {
+  "str": 12,
+  "dex": 15,
+  "con": 13,
+  "int": 8,
+  "wis": 14,
+  "cha": 10
+ },
+ "extra": {
+  "str": 0,
+  "dex": 0,
+  "con": 0,
+  "int": 0,
+  "wis": 0,
+  "cha": 0
+ },
+ "rolls": [],
+ "choices": {
+  "cls0>opt:Fighting Style": [
+   {
+    "name": "Archery",
+    "source": "PHB"
+   }
+  ],
+  "cls0:prof>skill": [
+   "perception",
+   "stealth",
+   "survival"
+  ],
+  "race>ability": {
+   "opt": 2,
+   "picks": []
+  },
+  "cls0:asi@4": {
+   "mode": "asi"
+  },
+  "cls0:asi@4>ability": {
+   "opt": 0,
+   "picks": [
+    "dex"
+   ]
+  }
+ },
+ "skills": {},
+ "saveExtra": {},
+ "profsExtra": "",
+ "languagesExtra": "",
+ "extraFeats": [],
+ "spells": [
+  {
+   "name": "Hunter's Mark",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Ranger",
+   "prepared": true
+  },
+  {
+   "name": "Hail of Thorns",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Ranger",
+   "prepared": true
+  },
+  {
+   "name": "Cure Wounds",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Ranger",
+   "prepared": true
+  },
+  {
+   "name": "Spike Growth",
+   "source": "PHB",
+   "level": 2,
+   "cls": "Ranger",
+   "prepared": true
+  }
+ ],
+ "inventory": [
+  {
+   "id": "mxf327s70bpooe",
+   "name": "Studded Leather Armor",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "LA",
+    "ac": 12,
+    "weight": 13,
+    "value": 4500,
+    "rarity": "none",
+    "armor": true
+   }
+  },
+  {
+   "id": "mxf327s7kz8aqj",
+   "name": "Longbow",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "R",
+    "dmg1": "1d8",
+    "dmgType": "P",
+    "property": [
+     "A",
+     "H",
+     "2H"
+    ],
+    "weight": 2,
+    "value": 5000,
+    "range": "150/600",
+    "rarity": "none",
+    "weaponCategory": "martial",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327s7ic4eqi",
+   "name": "Shortsword",
+   "source": "PHB",
+   "qty": 2,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d6",
+    "dmgType": "P",
+    "property": [
+     "F",
+     "L"
+    ],
+    "weight": 2,
+    "value": 1000,
+    "rarity": "none",
+    "weaponCategory": "martial",
+    "weapon": true
+   }
+  }
+ ],
+ "currency": {
+  "cp": 0,
+  "sp": 0,
+  "ep": 0,
+  "gp": 0,
+  "pp": 0
+ },
+ "startingEquipment": {},
+ "hp": {
+  "current": null,
+  "temp": 0,
+  "maxOverride": null,
+  "bonus": 0,
+  "rolls": {}
+ },
+ "misc": {
+  "ac": 0,
+  "init": 0,
+  "speed": 0
+ },
+ "tracking": {
+  "slotsUsed": {},
+  "hitDiceUsed": 0,
+  "deathSuccess": 0,
+  "deathFail": 0,
+  "inspiration": false
+ },
+ "notes": "Ranger (Hunter). A longbow archer: Hunter's Mark on the toughest enemy, Colossus Slayer adds 1d8 against wounded ones.",
+ "createdAt": 1796757562086,
+ "updatedAt": 1796688000000
+}

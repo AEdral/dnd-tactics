@@ -84,6 +84,12 @@ function kickPlayers (dungeonId) {
 	return n;
 }
 
+/** this computer's addresses on the network (Android/Termux may refuse to list them: then none) */
+function lanAddresses () {
+	try { return Object.values(require("os").networkInterfaces()).flat().filter(n => n && n.family === "IPv4" && !n.internal).map(n => `http://${n.address}:${PORT}`); }
+	catch (e) { return (process.env.LAN_IP || "").split(",").filter(Boolean).map(ip => `http://${ip.trim()}:${PORT}`); }
+}
+
 function broadcast (room) {
 	for (const c of room.clients) c.ws.send(view(room, c.who));
 	save(room);
@@ -211,7 +217,7 @@ const server = http.createServer(async (req, res) => {
 		/* ---- DM accounts (players never log in: they join a campaign with its invite link) ---- */
 		if (url.pathname === "/api/me") {
 			// addresses of this computer on the network, for the players' links when the DM uses "localhost"
-			const lan = isDm ? Object.values(require("os").networkInterfaces()).flat().filter(n => n && n.family === "IPv4" && !n.internal).map(n => `http://${n.address}:${PORT}`) : [];
+			const lan = isDm ? lanAddresses() : [];
 			return json(200, {dm: isDm, user, accounts: AUTH.count() > 0, signup: AUTH.signupOpen(), lan});
 		}
 		if ((url.pathname === "/api/dm/login" || url.pathname === "/api/dm/register") && req.method === "POST") {
@@ -239,6 +245,36 @@ const server = http.createServer(async (req, res) => {
 			|| /^\/api\/dungeon\//.test(url.pathname)
 			|| /^\/api\/(online|settings)\//.test(url.pathname);
 		if (dmOnly && !isDm) return json(403, {error: "Only the DM can do that: log in as DM"});
+
+		/* ---- guided creation: ready-made heroes of any class and level, a campaign from a template ---- */
+		if (url.pathname === "/api/pregens" && req.method === "GET") {
+			const {CLASSES} = require("./lib/heroes");
+			return json(200, CLASSES.map(c => ({key: c.key, name: c.name, cls: c.cls.name, sub: c.cls.subclass.shortName, race: [c.subrace?.name, c.race.name].filter(Boolean).join(" "), notes: c.notes})));
+		}
+		if (url.pathname === "/api/pregens" && req.method === "POST") {
+			if (!isDm) return json(403, {error: "DM only"});
+			const {key, level} = JSON.parse(await body(10000) || "{}");
+			const H = require("./lib/heroes"); await require("./lib/data").load();
+			const h = H.CLASSES.find(c => c.key === key); if (!h) return json(400, {error: "Unknown class"});
+			const lv = Math.max(1, Math.min(20, Math.round(Number(level) || 1)));
+			const c = H.makeHero(h, lv, `pc-${key}-${lv}-${Date.now().toString(36)}`);
+			const tpl = LIB.get("characters", `tpl-pc-${key}`); if (tpl?.token) c.token = tpl.token;
+			LIB.put("characters", c.id, c);
+			return json(200, {id: c.id, name: c.name});
+		}
+		if (url.pathname === "/api/campaign/from-template" && req.method === "POST") {
+			if (!isDm) return json(403, {error: "DM only"});
+			const {template, name} = JSON.parse(await body(10000) || "{}");
+			const t = LIB.get("dungeons", String(template || ""));
+			if (!t || !t.template) return json(404, {error: "No such template"});
+			const d = JSON.parse(JSON.stringify(t));
+			d.id = `cp-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+			d.name = String(name || "").trim() || t.name.replace(/^Template — /, "");
+			delete d.template; delete d.invite; delete d.online; delete d.activeRoom; delete d.activeAt;
+			d.status = {}; d.done = []; d.owner = user;
+			LIB.put("dungeons", d.id, d);
+			return json(200, {id: d.id});
+		}
 
 		/* ---- playing online: settings, building the fights for the session server, saving back into the campaign ---- */
 		if (url.pathname === "/api/settings/online") {
@@ -440,7 +476,7 @@ attach(server, ws => {
 });
 
 console.log(`Art assets: ${ASSETS.scan()} images in ${ASSETS.DIR}`);
-if (LIB.isEmpty()) console.log(`First start: ${LIB.seedExamples()} example files copied into ./library (campaign, maps, heroes)`);
+{ const first = LIB.isEmpty(); const n = LIB.seedExamples(); if (n) console.log(first ? `First start: ${n} example files copied into ./library (campaigns, maps, heroes)` : `${n} new example files copied into ./library (campaign templates and ready-made heroes)`); }
 load().then(() => {
 	server.listen(PORT, () => {
 		console.log(`D&D Tactics ${VERSION} running on http://localhost:${PORT}`);

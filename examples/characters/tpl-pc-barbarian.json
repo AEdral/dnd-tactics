@@ -1,0 +1,174 @@
+{
+ "id": "tpl-pc-barbarian",
+ "schema": 2,
+ "name": "Kael Stonefist",
+ "player": "",
+ "alignment": "",
+ "xp": 0,
+ "portrait": "",
+ "appearance": {
+  "age": "",
+  "height": "",
+  "weight": "",
+  "eyes": "",
+  "hair": "",
+  "skin": "",
+  "gender": "",
+  "faith": ""
+ },
+ "settings": {
+  "abilityMethod": "standard",
+  "hpMethod": "fixed",
+  "optionalFeatures": true
+ },
+ "race": {
+  "name": "Half-Orc",
+  "source": "PHB"
+ },
+ "subrace": null,
+ "background": null,
+ "classes": [
+  {
+   "name": "Barbarian",
+   "source": "PHB",
+   "subclass": {
+    "name": "Path of the Berserker",
+    "source": "PHB",
+    "shortName": "Berserker"
+   },
+   "level": 3
+  }
+ ],
+ "base": {
+  "str": 15,
+  "dex": 13,
+  "con": 14,
+  "int": 8,
+  "wis": 12,
+  "cha": 10
+ },
+ "extra": {
+  "str": 0,
+  "dex": 0,
+  "con": 0,
+  "int": 0,
+  "wis": 0,
+  "cha": 0
+ },
+ "rolls": [],
+ "choices": {
+  "cls0:prof>skill": [
+   "athletics",
+   "perception"
+  ],
+  "race>ability": {
+   "opt": 2,
+   "picks": []
+  }
+ },
+ "skills": {},
+ "saveExtra": {},
+ "profsExtra": "",
+ "languagesExtra": "",
+ "extraFeats": [],
+ "spells": [],
+ "inventory": [
+  {
+   "id": "mxf327prfkn3kd",
+   "name": "Greataxe",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d12",
+    "dmgType": "S",
+    "property": [
+     "H",
+     "2H"
+    ],
+    "weight": 7,
+    "value": 3000,
+    "rarity": "none",
+    "weaponCategory": "martial",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327prgqrnrs",
+   "name": "Handaxe",
+   "source": "PHB",
+   "qty": 2,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d6",
+    "dmgType": "S",
+    "property": [
+     "L",
+     "T"
+    ],
+    "weight": 2,
+    "value": 500,
+    "range": "20/60",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327prgtcgjc",
+   "name": "Javelin",
+   "source": "PHB",
+   "qty": 4,
+   "equipped": false,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d6",
+    "dmgType": "P",
+    "property": [
+     "T"
+    ],
+    "weight": 2,
+    "value": 50,
+    "range": "30/120",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  }
+ ],
+ "currency": {
+  "cp": 0,
+  "sp": 0,
+  "ep": 0,
+  "gp": 0,
+  "pp": 0
+ },
+ "startingEquipment": {},
+ "hp": {
+  "current": null,
+  "temp": 0,
+  "maxOverride": null,
+  "bonus": 0,
+  "rolls": {}
+ },
+ "misc": {
+  "ac": 0,
+  "init": 0,
+  "speed": 0
+ },
+ "tracking": {
+  "slotsUsed": {},
+  "hitDiceUsed": 0,
+  "deathSuccess": 0,
+  "deathFail": 0,
+  "inspiration": false
+ },
+ "notes": "Barbarian (Berserker). Rage as a bonus action on the first turn, then Reckless Attack with the greataxe. From level 3, Frenzy gives an extra attack each turn while raging.",
+ "createdAt": 1796757561998,
+ "updatedAt": 1796688000000
+}

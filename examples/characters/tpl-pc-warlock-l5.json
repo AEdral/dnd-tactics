@@ -1,0 +1,253 @@
+{
+ "id": "tpl-pc-warlock-l5",
+ "schema": 2,
+ "name": "Corvin Ashe",
+ "player": "",
+ "alignment": "",
+ "xp": 0,
+ "portrait": "",
+ "appearance": {
+  "age": "",
+  "height": "",
+  "weight": "",
+  "eyes": "",
+  "hair": "",
+  "skin": "",
+  "gender": "",
+  "faith": ""
+ },
+ "settings": {
+  "abilityMethod": "standard",
+  "hpMethod": "fixed",
+  "optionalFeatures": true
+ },
+ "race": {
+  "name": "Human",
+  "source": "PHB"
+ },
+ "subrace": null,
+ "background": null,
+ "classes": [
+  {
+   "name": "Warlock",
+   "source": "PHB",
+   "subclass": {
+    "name": "The Fiend",
+    "source": "PHB",
+    "shortName": "Fiend"
+   },
+   "level": 5
+  }
+ ],
+ "base": {
+  "str": 8,
+  "dex": 14,
+  "con": 14,
+  "int": 12,
+  "wis": 10,
+  "cha": 15
+ },
+ "extra": {
+  "str": 0,
+  "dex": 0,
+  "con": 0,
+  "int": 0,
+  "wis": 0,
+  "cha": 0
+ },
+ "rolls": [],
+ "choices": {
+  "cls0:prof>skill": [
+   "arcana",
+   "deception"
+  ],
+  "cls0>opt:Eldritch Invocations": [
+   {
+    "name": "Agonizing Blast",
+    "source": "PHB"
+   },
+   {
+    "name": "Devil's Sight",
+    "source": "PHB"
+   },
+   {
+    "name": "Repelling Blast",
+    "source": "PHB"
+   }
+  ],
+  "cls0>opt:Pact Boon": [
+   {
+    "name": "Pact of the Blade",
+    "source": "PHB"
+   }
+  ],
+  "origin>ability": {
+   "opt": 0,
+   "picks": [
+    "cha",
+    "con"
+   ]
+  },
+  "cls0:asi@4": {
+   "mode": "asi"
+  },
+  "cls0:asi@4>ability": {
+   "opt": 0,
+   "picks": [
+    "cha"
+   ]
+  }
+ },
+ "skills": {},
+ "saveExtra": {},
+ "profsExtra": "",
+ "languagesExtra": "",
+ "extraFeats": [],
+ "spells": [
+  {
+   "name": "Eldritch Blast",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Warlock",
+   "prepared": true
+  },
+  {
+   "name": "Chill Touch",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Warlock",
+   "prepared": true
+  },
+  {
+   "name": "Hex",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Warlock",
+   "prepared": true
+  },
+  {
+   "name": "Armor of Agathys",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Warlock",
+   "prepared": true
+  },
+  {
+   "name": "Hellish Rebuke",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Warlock",
+   "prepared": true
+  },
+  {
+   "name": "Misty Step",
+   "source": "PHB",
+   "level": 2,
+   "cls": "Warlock",
+   "prepared": true
+  },
+  {
+   "name": "Fireball",
+   "source": "PHB",
+   "level": 3,
+   "cls": "Warlock",
+   "prepared": true
+  }
+ ],
+ "inventory": [
+  {
+   "id": "mxf327sfg5pt98",
+   "name": "Leather Armor",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "LA",
+    "ac": 11,
+    "weight": 10,
+    "value": 1000,
+    "rarity": "none",
+    "armor": true
+   }
+  },
+  {
+   "id": "mxf327sfna13qo",
+   "name": "Dagger",
+   "source": "PHB",
+   "qty": 2,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d4",
+    "dmgType": "P",
+    "property": [
+     "F",
+     "L",
+     "T"
+    ],
+    "weight": 1,
+    "value": 200,
+    "range": "20/60",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327sf024322",
+   "name": "Light Crossbow",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": false,
+   "attuned": false,
+   "snap": {
+    "type": "R",
+    "dmg1": "1d8",
+    "dmgType": "P",
+    "property": [
+     "A",
+     "LD",
+     "2H"
+    ],
+    "weight": 5,
+    "value": 2500,
+    "range": "80/320",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  }
+ ],
+ "currency": {
+  "cp": 0,
+  "sp": 0,
+  "ep": 0,
+  "gp": 0,
+  "pp": 0
+ },
+ "startingEquipment": {},
+ "hp": {
+  "current": null,
+  "temp": 0,
+  "maxOverride": null,
+  "bonus": 0,
+  "rolls": {}
+ },
+ "misc": {
+  "ac": 0,
+  "init": 0,
+  "speed": 0
+ },
+ "tracking": {
+  "slotsUsed": {},
+  "hitDiceUsed": 0,
+  "deathSuccess": 0,
+  "deathFail": 0,
+  "inspiration": false
+ },
+ "notes": "Warlock (The Fiend). Hex and Eldritch Blast (Agonizing); temporary hit points when an enemy falls (Dark One's Blessing); Armor of Agathys and Hellish Rebuke.",
+ "createdAt": 1796757562095,
+ "updatedAt": 1796688000000
+}

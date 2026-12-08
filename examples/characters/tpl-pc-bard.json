@@ -1,0 +1,245 @@
+{
+ "id": "tpl-pc-bard",
+ "schema": 2,
+ "name": "Lirael Songweaver",
+ "player": "",
+ "alignment": "",
+ "xp": 0,
+ "portrait": "",
+ "appearance": {
+  "age": "",
+  "height": "",
+  "weight": "",
+  "eyes": "",
+  "hair": "",
+  "skin": "",
+  "gender": "",
+  "faith": ""
+ },
+ "settings": {
+  "abilityMethod": "standard",
+  "hpMethod": "fixed",
+  "optionalFeatures": true
+ },
+ "race": {
+  "name": "Halfling",
+  "source": "PHB"
+ },
+ "subrace": {
+  "name": "Lightfoot",
+  "source": "PHB"
+ },
+ "background": null,
+ "classes": [
+  {
+   "name": "Bard",
+   "source": "PHB",
+   "subclass": {
+    "name": "College of Lore",
+    "source": "PHB",
+    "shortName": "Lore"
+   },
+   "level": 3
+  }
+ ],
+ "base": {
+  "str": 8,
+  "dex": 14,
+  "con": 13,
+  "int": 10,
+  "wis": 12,
+  "cha": 15
+ },
+ "extra": {
+  "str": 0,
+  "dex": 0,
+  "con": 0,
+  "int": 0,
+  "wis": 0,
+  "cha": 0
+ },
+ "rolls": [],
+ "choices": {
+  "cls0:prof>skill": [
+   "persuasion",
+   "performance",
+   "insight"
+  ],
+  "cls0:exp@3": [
+   "persuasion",
+   "performance"
+  ],
+  "cls0:prof>tool": [
+   "lute",
+   "flute",
+   "drum"
+  ],
+  "race>ability": {
+   "opt": 2,
+   "picks": []
+  }
+ },
+ "skills": {},
+ "saveExtra": {},
+ "profsExtra": "",
+ "languagesExtra": "",
+ "extraFeats": [],
+ "spells": [
+  {
+   "name": "Vicious Mockery",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Bard",
+   "prepared": true
+  },
+  {
+   "name": "Minor Illusion",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Bard",
+   "prepared": true
+  },
+  {
+   "name": "Healing Word",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Bard",
+   "prepared": true
+  },
+  {
+   "name": "Dissonant Whispers",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Bard",
+   "prepared": true
+  },
+  {
+   "name": "Thunderwave",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Bard",
+   "prepared": true
+  },
+  {
+   "name": "Faerie Fire",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Bard",
+   "prepared": true
+  },
+  {
+   "name": "Heroism",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Bard",
+   "prepared": true
+  },
+  {
+   "name": "Hold Person",
+   "source": "PHB",
+   "level": 2,
+   "cls": "Bard",
+   "prepared": true
+  },
+  {
+   "name": "Shatter",
+   "source": "PHB",
+   "level": 2,
+   "cls": "Bard",
+   "prepared": true
+  }
+ ],
+ "inventory": [
+  {
+   "id": "mxf327q0je2plh",
+   "name": "Leather Armor",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "LA",
+    "ac": 11,
+    "weight": 10,
+    "value": 1000,
+    "rarity": "none",
+    "armor": true
+   }
+  },
+  {
+   "id": "mxf327q1bouqjh",
+   "name": "Rapier",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d8",
+    "dmgType": "P",
+    "property": [
+     "F"
+    ],
+    "weight": 2,
+    "value": 2500,
+    "rarity": "none",
+    "weaponCategory": "martial",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327q1zikc57",
+   "name": "Dagger",
+   "source": "PHB",
+   "qty": 2,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d4",
+    "dmgType": "P",
+    "property": [
+     "F",
+     "L",
+     "T"
+    ],
+    "weight": 1,
+    "value": 200,
+    "range": "20/60",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  }
+ ],
+ "currency": {
+  "cp": 0,
+  "sp": 0,
+  "ep": 0,
+  "gp": 0,
+  "pp": 0
+ },
+ "startingEquipment": {},
+ "hp": {
+  "current": null,
+  "temp": 0,
+  "maxOverride": null,
+  "bonus": 0,
+  "rolls": {}
+ },
+ "misc": {
+  "ac": 0,
+  "init": 0,
+  "speed": 0
+ },
+ "tracking": {
+  "slotsUsed": {},
+  "hitDiceUsed": 0,
+  "deathSuccess": 0,
+  "deathFail": 0,
+  "inspiration": false
+ },
+ "notes": "Bard (College of Lore). Bardic Inspiration on the fighters (bonus action), Healing Word on the fallen, Cutting Words as a reaction from level 3.",
+ "createdAt": 1796757562008,
+ "updatedAt": 1796688000000
+}

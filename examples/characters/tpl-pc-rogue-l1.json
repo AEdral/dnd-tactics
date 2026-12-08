@@ -1,0 +1,200 @@
+{
+ "id": "tpl-pc-rogue-l1",
+ "schema": 2,
+ "name": "Sable Quickfingers",
+ "player": "",
+ "alignment": "",
+ "xp": 0,
+ "portrait": "",
+ "appearance": {
+  "age": "",
+  "height": "",
+  "weight": "",
+  "eyes": "",
+  "hair": "",
+  "skin": "",
+  "gender": "",
+  "faith": ""
+ },
+ "settings": {
+  "abilityMethod": "standard",
+  "hpMethod": "fixed",
+  "optionalFeatures": true
+ },
+ "race": {
+  "name": "Halfling",
+  "source": "PHB"
+ },
+ "subrace": {
+  "name": "Lightfoot",
+  "source": "PHB"
+ },
+ "background": null,
+ "classes": [
+  {
+   "name": "Rogue",
+   "source": "PHB",
+   "subclass": {
+    "name": "Thief",
+    "source": "PHB",
+    "shortName": "Thief"
+   },
+   "level": 1
+  }
+ ],
+ "base": {
+  "str": 8,
+  "dex": 15,
+  "con": 14,
+  "int": 12,
+  "wis": 10,
+  "cha": 13
+ },
+ "extra": {
+  "str": 0,
+  "dex": 0,
+  "con": 0,
+  "int": 0,
+  "wis": 0,
+  "cha": 0
+ },
+ "rolls": [],
+ "choices": {
+  "cls0:prof>skill": [
+   "stealth",
+   "perception",
+   "acrobatics",
+   "sleight of hand"
+  ],
+  "cls0:exp@1": [
+   "stealth",
+   "perception"
+  ],
+  "race>ability": {
+   "opt": 2,
+   "picks": []
+  }
+ },
+ "skills": {},
+ "saveExtra": {},
+ "profsExtra": "",
+ "languagesExtra": "",
+ "extraFeats": [],
+ "spells": [],
+ "inventory": [
+  {
+   "id": "mxf327rt9rroef",
+   "name": "Leather Armor",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "LA",
+    "ac": 11,
+    "weight": 10,
+    "value": 1000,
+    "rarity": "none",
+    "armor": true
+   }
+  },
+  {
+   "id": "mxf327rtvf0bbh",
+   "name": "Rapier",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d8",
+    "dmgType": "P",
+    "property": [
+     "F"
+    ],
+    "weight": 2,
+    "value": 2500,
+    "rarity": "none",
+    "weaponCategory": "martial",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327rtzlegca",
+   "name": "Shortbow",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "R",
+    "dmg1": "1d6",
+    "dmgType": "P",
+    "property": [
+     "A",
+     "2H"
+    ],
+    "weight": 2,
+    "value": 2500,
+    "range": "80/320",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327rtac8bdu",
+   "name": "Dagger",
+   "source": "PHB",
+   "qty": 2,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d4",
+    "dmgType": "P",
+    "property": [
+     "F",
+     "L",
+     "T"
+    ],
+    "weight": 1,
+    "value": 200,
+    "range": "20/60",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  }
+ ],
+ "currency": {
+  "cp": 0,
+  "sp": 0,
+  "ep": 0,
+  "gp": 0,
+  "pp": 0
+ },
+ "startingEquipment": {},
+ "hp": {
+  "current": null,
+  "temp": 0,
+  "maxOverride": null,
+  "bonus": 0,
+  "rolls": {}
+ },
+ "misc": {
+  "ac": 0,
+  "init": 0,
+  "speed": 0
+ },
+ "tracking": {
+  "slotsUsed": {},
+  "hitDiceUsed": 0,
+  "deathSuccess": 0,
+  "deathFail": 0,
+  "inspiration": false
+ },
+ "notes": "Rogue (Thief). Sneak Attack once per turn with an ally next to the target or with advantage; Cunning Action to Disengage; Uncanny Dodge from level 5.",
+ "createdAt": 1796757562073,
+ "updatedAt": 1796688000000
+}

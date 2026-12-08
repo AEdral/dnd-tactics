@@ -1,0 +1,3 @@
+# shell scripts keep Unix line endings (they run on Android/Termux, Linux, macOS)
+*.sh text eol=lf
+*.bat text eol=crlf

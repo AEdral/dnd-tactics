@@ -1,0 +1,158 @@
+{
+ "id": "tpl-campaign-arena",
+ "name": "Template — Arena of Trials",
+ "description": "Three trials for 4 heroes of level 3: a showcase of the class features (Rage, Martial Arts and Ki, Wild Shape, Bardic Inspiration). Swap the party for any heroes of level 3.",
+ "party": [
+  "tpl-pc-barbarian",
+  "tpl-pc-monk",
+  "tpl-pc-druid",
+  "tpl-pc-bard"
+ ],
+ "npcs": [
+  {
+   "id": "tpl-npc-champion",
+   "name": "The Arena Champion",
+   "monster": "Veteran",
+   "source": "MM",
+   "size": "M",
+   "side": "enemy",
+   "token": null,
+   "notes": "A veteran gladiator, the crowd's favourite. Saves the final trial for himself; yields when bloodied if the heroes fought fairly."
+  }
+ ],
+ "fights": [
+  {
+   "id": "tpl-arena-1",
+   "level": 1,
+   "name": "The goblin pack",
+   "mapId": "tpl-map-arena",
+   "light": "map",
+   "description": "A goblin boss and his raiders (medium: 600 XP).",
+   "enemies": [
+    {
+     "monster": "Goblin Boss",
+     "source": "MM",
+     "x": 21,
+     "y": 6,
+     "side": "enemy"
+    },
+    {
+     "monster": "Goblin",
+     "source": "MM",
+     "x": 18,
+     "y": 4,
+     "side": "enemy"
+    },
+    {
+     "monster": "Goblin",
+     "source": "MM",
+     "x": 18,
+     "y": 9,
+     "side": "enemy"
+    },
+    {
+     "monster": "Goblin",
+     "source": "MM",
+     "x": 20,
+     "y": 3,
+     "side": "enemy"
+    },
+    {
+     "monster": "Goblin",
+     "source": "MM",
+     "x": 20,
+     "y": 10,
+     "side": "enemy"
+    }
+   ]
+  },
+  {
+   "id": "tpl-arena-2",
+   "level": 2,
+   "name": "The bone gate",
+   "mapId": "tpl-map-arena",
+   "light": "map",
+   "description": "The dead walk out of the gate (hard: 900 XP): Turn Undead works well here.",
+   "enemies": [
+    {
+     "monster": "Skeleton",
+     "source": "MM",
+     "x": 19,
+     "y": 4,
+     "side": "enemy"
+    },
+    {
+     "monster": "Skeleton",
+     "source": "MM",
+     "x": 19,
+     "y": 9,
+     "side": "enemy"
+    },
+    {
+     "monster": "Skeleton",
+     "source": "MM",
+     "x": 21,
+     "y": 6,
+     "side": "enemy"
+    },
+    {
+     "monster": "Zombie",
+     "source": "MM",
+     "x": 17,
+     "y": 6,
+     "side": "enemy"
+    },
+    {
+     "monster": "Zombie",
+     "source": "MM",
+     "x": 17,
+     "y": 8,
+     "side": "enemy"
+    },
+    {
+     "monster": "Ghoul",
+     "source": "MM",
+     "x": 22,
+     "y": 8,
+     "side": "enemy"
+    }
+   ]
+  },
+  {
+   "id": "tpl-arena-3",
+   "level": 3,
+   "name": "The champion",
+   "mapId": "tpl-map-arena",
+   "light": "map",
+   "description": "The champion of the arena and his orc sparring partner (hard: 1200 XP).",
+   "enemies": [
+    {
+     "npc": "tpl-npc-champion",
+     "x": 21,
+     "y": 6,
+     "monster": "Veteran",
+     "source": "MM",
+     "size": "M",
+     "side": "enemy"
+    },
+    {
+     "monster": "Orc",
+     "source": "MM",
+     "x": 18,
+     "y": 4,
+     "side": "enemy"
+    }
+   ]
+  }
+ ],
+ "status": {},
+ "done": [],
+ "updatedAt": 1796688000000,
+ "levels": 3,
+ "levelNames": {
+  "1": "First trial",
+  "2": "Second trial",
+  "3": "The champion"
+ },
+ "template": true
+}

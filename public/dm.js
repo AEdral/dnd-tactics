@@ -29,7 +29,7 @@
 				h("div", {class: "sect__head"}, h("div", null, h("h2", null, "Campaigns"), h("p", null, "Each campaign has its own link: players open it to join with their hero.")),
 					h("button", {class: "bigbtn bigbtn--sm", on: {click: newCampaign}}, "+ New campaign")),
 				h("div", {class: "grid"},
-					dungeons.map(d => {
+					dungeons.filter(d => !d.template).map(d => {
 						const party = (d.party || []).map(id => chars.find(c => c.id === id)).filter(Boolean);
 						const live = d.activeRoom && d.activeAt && Date.now() - d.activeAt < 12 * 3600e3;
 						return h("div", {class: "tile"},
@@ -52,6 +52,20 @@
 								h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", title: "Delete", on: {click: async () => { if (!confirm(`Delete the campaign “${d.name}”? Characters and maps stay.`)) return; await api.del("dungeons", d.id); load(); }}}, "Delete")));
 					}),
 					h("div", {class: "tile tile--new", on: {click: newCampaign}}, h("b", null, "+"), "New campaign"))),
+
+			dungeons.some(d => d.template) ? h("section", {class: "sect", id: "templates"},
+				h("div", {class: "sect__head"}, h("div", null, h("h2", null, "Campaign templates"), h("p", null, "Ready to play: maps, fights and a party of ready-made heroes. Use one to get your own copy, then change what you like."))),
+				h("div", {class: "grid"}, dungeons.filter(d => d.template).map(d => {
+					const party = (d.party || []).map(id => chars.find(c => c.id === id)).filter(Boolean);
+					return h("div", {class: "tile"},
+						h("div", {style: {display: "flex", gap: "8px", alignItems: "center"}}, h("h3", {class: "tile__title", style: {flex: 1}}, d.name.replace(/^Template — /, "")), h("span", {class: "badge"}, "template")),
+						h("div", {class: "tile__sub"}, `${(d.fights || []).length} fights · ${party.length} heroes`),
+						d.description ? h("div", {class: "tile__sub"}, d.description) : null,
+						h("div", {class: "party"}, party.map(c => h("span", {class: "hero"}, av(c), c.name))),
+						h("div", {class: "tile__actions"},
+							h("button", {class: "bigbtn bigbtn--sm", on: {click: () => fromTemplate(d)}}, "Use this template"),
+							h("a", {class: "bigbtn bigbtn--sm bigbtn--ghost", href: `/dungeons.html?dungeon=${encodeURIComponent(d.id)}`}, "Look inside")));
+				}))) : null,
 
 			h("section", {class: "sect", id: "characters"},
 				h("div", {class: "sect__head"}, h("div", null, h("h2", null, "Characters"), h("p", null, "Made with the 5etools Characters builder, each with its top-down token.")),
@@ -100,12 +114,27 @@
 				h("div", {class: "tile__actions"}, h("button", {class: "bigbtn", type: "submit"}, okText), h("button", {class: "bigbtn bigbtn--ghost", type: "button", on: {click: () => box.remove()}}, "Cancel"))));
 		$("#dlg").append(box); box.querySelector("input")?.focus();
 	}
+	/** a new campaign: from a template (a copy, ready to play) or empty (the board then guides the first steps) */
 	function newCampaign () {
+		const tpls = dungeons.filter(d => d.template);
 		const name = h("input", {placeholder: "e.g. The Sunken Keep"}); const desc = h("input", {placeholder: "One line for the players (optional)"});
-		dialog("New campaign", [h("label", {class: "field"}, "Name", name), h("label", {class: "field"}, "Description", desc)], "Create", async () => {
+		let pick = null;
+		const cards = h("div", {class: "starts"});
+		const drawCards = () => fill(cards,
+			h("button", {type: "button", class: `start ${pick === null ? "on" : ""}`, on: {click: () => { pick = null; drawCards(); }}}, h("b", null, "Empty campaign"), h("small", null, "You choose the heroes and add the fights, step by step.")),
+			tpls.map(t => h("button", {type: "button", class: `start ${pick === t ? "on" : ""}`, on: {click: () => { pick = t; if (!name.value) name.placeholder = t.name.replace(/^Template — /, ""); drawCards(); }}},
+				h("b", null, t.name.replace(/^Template — /, "")), h("small", null, t.description || `${t.fights.length} fights`))));
+		drawCards();
+		dialog("New campaign", [h("div", {class: "note", style: {margin: "0 0 6px"}}, "How do you want to start?"), cards, h("label", {class: "field"}, "Name", name), h("label", {class: "field"}, "Description", desc)], "Create", async () => {
+			if (pick) return fromTemplate(pick, name.value.trim());
 			const d = {id: uid(), name: name.value.trim() || "New campaign", description: desc.value.trim(), party: [], fights: [], npcs: []};
 			await api.put("dungeons", d); location.href = `/dungeons.html?dungeon=${encodeURIComponent(d.id)}`;
 		});
+	}
+	async function fromTemplate (t, name = "") {
+		const r = await fetch("/api/campaign/from-template", {method: "POST", body: JSON.stringify({template: t.id, name})}).then(x => x.json()).catch(() => ({}));
+		if (!r.id) { toast(r.error || "Could not copy the template"); return false; }
+		location.href = `/dungeons.html?dungeon=${encodeURIComponent(r.id)}`;
 	}
 	/** a new invite link: whoever had the old one (and is in the game now) is out, and comes back only with the new one */
 	async function newLink (d) {

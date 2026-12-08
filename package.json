@@ -1,11 +1,12 @@
 {
   "name": "dnd-tactics",
-  "version": "0.22.0",
+  "version": "0.25.0",
   "description": "Turn-based D&D 5e (2014) tactical combat in the browser, with DM and player access, using the 5etools data",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "sim": "node tools/sim.js",
+    "playtest": "node tools/playtest.js",
     "sessions": "node worker/dev.js",
     "build-play": "node tools/build-play.js _site/play",
     "check": "find server.js lib public tools worker -name '*.js' -print0 | xargs -0 -n1 node --check"

@@ -1,0 +1,165 @@
+{
+ "id": "tpl-campaign-warren",
+ "name": "Template — The Kobold Warren",
+ "description": "A first adventure for 4 heroes of level 1 (fighter, cleric, rogue, wizard): kobolds have dug into the mill's cellar. Three short fights in their warren.",
+ "party": [
+  "tpl-pc-fighter-l1",
+  "tpl-pc-cleric-l1",
+  "tpl-pc-rogue-l1",
+  "tpl-pc-wizard-l1"
+ ],
+ "npcs": [
+  {
+   "id": "tpl-npc-snagtooth",
+   "name": "Chief Snagtooth",
+   "monster": "Winged Kobold",
+   "source": "MM",
+   "size": "S",
+   "side": "enemy",
+   "token": null,
+   "notes": "The kobolds' chief: drops rocks from above and flees when the last of his guards falls."
+  }
+ ],
+ "fights": [
+  {
+   "id": "tpl-warren-1",
+   "level": 1,
+   "name": "The tunnels",
+   "mapId": "tpl-map-warren",
+   "light": "map",
+   "description": "Four kobolds guard the tunnel (medium: 200 XP).",
+   "enemies": [
+    {
+     "monster": "Kobold",
+     "source": "MM",
+     "x": 15,
+     "y": 5,
+     "side": "enemy"
+    },
+    {
+     "monster": "Kobold",
+     "source": "MM",
+     "x": 16,
+     "y": 7,
+     "side": "enemy"
+    },
+    {
+     "monster": "Kobold",
+     "source": "MM",
+     "x": 18,
+     "y": 4,
+     "side": "enemy"
+    },
+    {
+     "monster": "Kobold",
+     "source": "MM",
+     "x": 19,
+     "y": 8,
+     "side": "enemy"
+    }
+   ]
+  },
+  {
+   "id": "tpl-warren-2",
+   "level": 2,
+   "name": "The nest",
+   "mapId": "tpl-map-warren",
+   "light": "map",
+   "description": "Giant rats breed among the kobolds' rubbish (hard: 250 XP).",
+   "enemies": [
+    {
+     "monster": "Giant Rat",
+     "source": "MM",
+     "x": 12,
+     "y": 5,
+     "side": "enemy"
+    },
+    {
+     "monster": "Giant Rat",
+     "source": "MM",
+     "x": 13,
+     "y": 6,
+     "side": "enemy"
+    },
+    {
+     "monster": "Giant Rat",
+     "source": "MM",
+     "x": 12,
+     "y": 7,
+     "side": "enemy"
+    },
+    {
+     "monster": "Kobold",
+     "source": "MM",
+     "x": 22,
+     "y": 6,
+     "side": "enemy"
+    },
+    {
+     "monster": "Kobold",
+     "source": "MM",
+     "x": 21,
+     "y": 9,
+     "side": "enemy"
+    }
+   ]
+  },
+  {
+   "id": "tpl-warren-3",
+   "level": 3,
+   "name": "Snagtooth's hall",
+   "mapId": "tpl-map-warren",
+   "light": "map",
+   "description": "The chief, his guards and their pet centipede (hard: 350 XP). Take a short rest before.",
+   "enemies": [
+    {
+     "npc": "tpl-npc-snagtooth",
+     "x": 22,
+     "y": 3,
+     "monster": "Winged Kobold",
+     "source": "MM",
+     "size": "S",
+     "side": "enemy"
+    },
+    {
+     "monster": "Kobold",
+     "source": "MM",
+     "x": 18,
+     "y": 6,
+     "side": "enemy"
+    },
+    {
+     "monster": "Kobold",
+     "source": "MM",
+     "x": 19,
+     "y": 9,
+     "side": "enemy"
+    },
+    {
+     "monster": "Kobold",
+     "source": "MM",
+     "x": 16,
+     "y": 10,
+     "side": "enemy"
+    },
+    {
+     "monster": "Giant Centipede",
+     "source": "MM",
+     "x": 14,
+     "y": 8,
+     "side": "enemy"
+    }
+   ]
+  }
+ ],
+ "status": {},
+ "done": [],
+ "updatedAt": 1796688000000,
+ "levels": 3,
+ "levelNames": {
+  "1": "The tunnels",
+  "2": "The nest",
+  "3": "Snagtooth's hall"
+ },
+ "template": true
+}

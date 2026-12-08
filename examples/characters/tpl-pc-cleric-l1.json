@@ -1,0 +1,245 @@
+{
+ "id": "tpl-pc-cleric-l1",
+ "schema": 2,
+ "name": "Sister Maren",
+ "player": "",
+ "alignment": "",
+ "xp": 0,
+ "portrait": "",
+ "appearance": {
+  "age": "",
+  "height": "",
+  "weight": "",
+  "eyes": "",
+  "hair": "",
+  "skin": "",
+  "gender": "",
+  "faith": ""
+ },
+ "settings": {
+  "abilityMethod": "standard",
+  "hpMethod": "fixed",
+  "optionalFeatures": true
+ },
+ "race": {
+  "name": "Dwarf",
+  "source": "PHB"
+ },
+ "subrace": {
+  "name": "Hill",
+  "source": "PHB"
+ },
+ "background": null,
+ "classes": [
+  {
+   "name": "Cleric",
+   "source": "PHB",
+   "subclass": {
+    "name": "Life Domain",
+    "source": "PHB",
+    "shortName": "Life"
+   },
+   "level": 1
+  }
+ ],
+ "base": {
+  "str": 14,
+  "dex": 8,
+  "con": 13,
+  "int": 10,
+  "wis": 15,
+  "cha": 12
+ },
+ "extra": {
+  "str": 0,
+  "dex": 0,
+  "con": 0,
+  "int": 0,
+  "wis": 0,
+  "cha": 0
+ },
+ "rolls": [],
+ "choices": {
+  "cls0:prof>skill": [
+   "medicine",
+   "religion"
+  ],
+  "race>tool": [
+   "smith's tools"
+  ],
+  "race>ability": {
+   "opt": 2,
+   "picks": []
+  }
+ },
+ "skills": {},
+ "saveExtra": {},
+ "profsExtra": "",
+ "languagesExtra": "",
+ "extraFeats": [],
+ "spells": [
+  {
+   "name": "Sacred Flame",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Cleric",
+   "prepared": true
+  },
+  {
+   "name": "Guidance",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Cleric",
+   "prepared": true
+  },
+  {
+   "name": "Spare the Dying",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Cleric",
+   "prepared": true
+  },
+  {
+   "name": "Healing Word",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Cleric",
+   "prepared": true
+  },
+  {
+   "name": "Guiding Bolt",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Cleric",
+   "prepared": true
+  },
+  {
+   "name": "Shield of Faith",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Cleric",
+   "prepared": true
+  },
+  {
+   "name": "Cure Wounds",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Cleric",
+   "prepared": true
+  },
+  {
+   "name": "Bless",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Cleric",
+   "prepared": true
+  }
+ ],
+ "inventory": [
+  {
+   "id": "mxf327rpxd97mj",
+   "name": "Chain Mail",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "HA",
+    "ac": 16,
+    "weight": 55,
+    "value": 7500,
+    "strength": "13",
+    "stealth": true,
+    "rarity": "none",
+    "armor": true
+   }
+  },
+  {
+   "id": "mxf327rqfrmqar",
+   "name": "Shield",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "S",
+    "ac": 2,
+    "weight": 6,
+    "value": 1000,
+    "rarity": "none"
+   }
+  },
+  {
+   "id": "mxf327rqx19bv8",
+   "name": "Mace",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d6",
+    "dmgType": "B",
+    "weight": 4,
+    "value": 500,
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327rq55yiyx",
+   "name": "Light Crossbow",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": false,
+   "attuned": false,
+   "snap": {
+    "type": "R",
+    "dmg1": "1d8",
+    "dmgType": "P",
+    "property": [
+     "A",
+     "LD",
+     "2H"
+    ],
+    "weight": 5,
+    "value": 2500,
+    "range": "80/320",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  }
+ ],
+ "currency": {
+  "cp": 0,
+  "sp": 0,
+  "ep": 0,
+  "gp": 0,
+  "pp": 0
+ },
+ "startingEquipment": {},
+ "hp": {
+  "current": null,
+  "temp": 0,
+  "maxOverride": null,
+  "bonus": 0,
+  "rolls": {}
+ },
+ "misc": {
+  "ac": 0,
+  "init": 0,
+  "speed": 0
+ },
+ "tracking": {
+  "slotsUsed": {},
+  "hitDiceUsed": 0,
+  "deathSuccess": 0,
+  "deathFail": 0,
+  "inspiration": false
+ },
+ "notes": "Cleric (Life Domain). Healing spells heal 2 + spell level more (Disciple of Life). Channel Divinity: Preserve Life or Turn Undead.",
+ "createdAt": 1796757562069,
+ "updatedAt": 1796688000000
+}

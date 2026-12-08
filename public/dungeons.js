@@ -106,6 +106,7 @@
 		dg = d; dg.fights = dg.fights || []; dg.party = dg.party || []; dg.npcs = dg.npcs || []; dg.status = dg.status || {};
 		history.replaceState(null, "", here());
 		renderBoard();
+		loadBestiary().then(() => { if (dg?.id === d.id && !fm.active) renderFights(); });
 	}
 	const avatar = (c, size = 40) => c?.token || c?.portrait ? h("img", {class: "avatar", src: c.token || c.portrait, style: {width: `${size}px`, height: `${size}px`}})
 		: h("div", {class: "avatar avatar--ph", style: {width: `${size}px`, height: `${size}px`}}, (c?.name || "?")[0]);
@@ -120,6 +121,7 @@
 					h("button", {class: "btn btn--sm", title: "A new player link: the old one stops working and the players in the game are sent out", on: {click: newLink}}, "↻ New link"),
 					h("div", {id: "status", class: "status"}),
 					h("button", {class: "btn board__exit", title: "Back to the dungeons", on: {click: async () => { await loadAll(); renderList(); }}}, h("span", {class: "board__exit-ico"}, "⎋"), "Exit")),
+				h("div", {id: "guide"}),
 				h("div", {class: "board__body"},
 					h("section", {class: "board__fights"},
 						h("div", {class: "board__h"}, h("h3", null, "Fights"), h("span", {class: "small muted"}, "Levels from top to bottom · drag ⋮⋮ to move a fight, also to another level · ▷ plays it with the party as it is now")),
@@ -131,7 +133,21 @@
 					h("button", {class: "mgr", on: {click: charManager}}, h("b", null, "Character manager"), h("small", null, "the party: list, create, edit, delete")),
 					h("button", {class: "mgr", on: {click: mapManager}}, h("b", null, "Maps manager"), h("small", null, "list, create, edit, delete")),
 					h("button", {class: "mgr", on: {click: () => fightManager(0)}}, h("b", null, "Fight manager"), h("small", null, "creatures on each map: list, create, edit, delete")))));
-		renderStatus(); renderFights(); renderNpcs(); renderOnline();
+		renderStatus(); renderFights(); renderNpcs(); renderOnline(); renderGuide();
+	}
+	const renderGuide = () => { const el = $("#guide"); if (el) fill(el, guide()); };
+
+	/** the first steps, until the campaign is ready to play */
+	function guide () {
+		const steps = [
+			{ok: dg.party.length > 0, text: "Choose the heroes", sub: "ready-made heroes, your characters, or let the players bring theirs with the link", act: charManager},
+			{ok: dg.fights.length > 0, text: "Add a fight", sub: "pick a map and how hard it is: the creatures are chosen and placed for you", act: () => addFight(1)},
+			{ok: dg.fights.some(f => f.enemies.length), text: "Check the creatures", sub: "move them on the map, swap them, add your NPCs", act: () => fightManager(0)},
+			{ok: false, text: "Send the link and play", sub: "Player link above, then ▷ on a fight", act: copyLink},
+		];
+		if (steps[0].ok && steps[1].ok && steps[2].ok) return null;
+		return h("div", {class: "guide"}, h("b", null, "Getting started"), steps.map((s0, i) => h("button", {class: `guide__s ${s0.ok ? "guide__s--ok" : ""}`, on: {click: s0.act}},
+			h("span", {class: "guide__n"}, s0.ok ? "✓" : i + 1), h("span", null, h("b", null, s0.text), h("small", null, s0.sub)))));
 	}
 
 	/* ---- playing online (session server on Cloudflare) ---- */
@@ -244,10 +260,57 @@
 	}
 	/** the first level that still has fights not won: where the party is */
 	const currentLevel = () => { for (let l = 1; l <= dg.levels; l++) if (dg.fights.some(f => f.level === l && !dg.done.includes(f.id))) return l; return null; };
-	function addFight (level, mapId) {
-		const f = {id: uid(), name: `Fight ${dg.fights.length + 1}`, mapId, light: "map", level, enemies: []};
-		dg.fights.push(f); normLevels(); saveSoon();
-		fightManager(dg.fights.indexOf(f));
+	/* ---- difficulty (DMG 2014) and the guided new fight ---- */
+	const levelOf = c => (c?.classes || []).reduce((a, x) => a + (Number(x.level) || 0), 0) || 1;
+	const fightParty = f => { const all = dg.party.map(charOf).filter(Boolean); return f?.party?.length ? all.filter(c => f.party.includes(c.id)) : all; };
+	const crOfEnemy = e => { const n = e.npc ? npcOf(e.npc) : null; const b = infoOf(n ? n.monster : e.monster, n ? n.source : e.source) || bestiary?.find(m => m.name === (n ? n.monster : e.monster)); return b?.cr; };
+	function fightDifficulty (f) {
+		if (!bestiary || !window.DTEnc) return null;
+		const crs = f.enemies.filter(e => (e.side || "enemy") === "enemy").map(crOfEnemy).filter(c => c != null);
+		return DTEnc.difficulty(crs, fightParty(f).map(levelOf));
+	}
+	const DIFF_COL = {trivial: "#7a7a7a", easy: "#4caf50", medium: "#d7a548", hard: "#e07b39", deadly: "#c0392b"};
+	const diffBadge = d => d ? h("span", {class: "diffb", style: {background: DIFF_COL[d.label]}, title: `${d.adj} adjusted XP (${d.base} XP) · the party's thresholds: easy ${d.th[0]}, medium ${d.th[1]}, hard ${d.th[2]}, deadly ${d.th[3]}`}, d.label) : null;
+
+	/** a new fight, step by step: the map, how hard, which creatures; the creatures are chosen and placed by themselves */
+	async function addFight (level) {
+		await loadBestiary();
+		const party = dg.party.map(charOf).filter(Boolean);
+		const st = {mapId: maps[0]?.id || null, diff: "medium", theme: "goblins", group: [], name: ""};
+		const back = encodeURIComponent(here());
+		const draw = () => {
+			const m = maps.find(x => x.id === st.mapId);
+			const levels = party.map(levelOf);
+			const d = st.group.length && levels.length ? DTEnc.difficulty(st.group.map(x => x.cr), levels) : null;
+			const counts = {}; for (const x of st.group) counts[x.name] = (counts[x.name] || 0) + 1;
+			modal(h("div", {class: "mbox wiz"},
+				h("div", {class: "mbox__head"}, h("h3", null, `New fight · level ${level}`), h("button", {class: "btn btn--sm", on: {click: closeModal}}, "✕")),
+				h("div", {class: "wiz__step"}, h("span", {class: "wiz__n"}, "1"), h("b", null, "Where"), h("span", {class: "small muted"}, " — pick a map")),
+				maps.length ? h("div", {class: "wiz__maps"}, maps.map(mm => {
+					const cv = h("canvas", {width: 150, height: 96});
+					layerOf(mm).then(l => { const g = cv.getContext("2d"); const s = Math.min(150 / mm.w, 96 / mm.h); g.drawImage(l, (150 - mm.w * s) / 2, (96 - mm.h * s) / 2, mm.w * s, mm.h * s); });
+					return h("button", {class: `wiz__map ${mm.id === st.mapId ? "on" : ""}`, on: {click: () => { st.mapId = mm.id; draw(); }}}, cv, h("small", null, mm.name));
+				}), h("a", {class: "wiz__map wiz__map--new", href: `/maps.html?new=1&back=${back}`}, h("b", null, "+"), h("small", null, "Draw a new map")))
+					: h("p", null, "No maps yet. ", h("a", {href: `/maps.html?new=1&back=${back}`}, "Draw the first one"), " (the map editor can make one for you)."),
+				h("div", {class: "wiz__step"}, h("span", {class: "wiz__n"}, "2"), h("b", null, "How hard"),
+					h("span", {class: "small muted"}, party.length ? ` — for ${party.map(c => `${c.name} (${levelOf(c)})`).join(", ")}` : " — add heroes to the party to measure it")),
+				h("div", {class: "seg"}, DTEnc.LEVELS.map(l => h("button", {class: `seg__b ${st.diff === l ? "on" : ""}`, style: st.diff === l ? {background: DIFF_COL[l]} : null, on: {click: () => { st.diff = l; st.group = []; draw(); }}}, l))),
+				h("div", {class: "wiz__step"}, h("span", {class: "wiz__n"}, "3"), h("b", null, "Who"), h("span", {class: "small muted"}, " — a group of creatures")),
+				h("div", {class: "chips"}, Object.entries(DTEnc.THEMES).map(([k, t]) => h("button", {class: `chip ${st.theme === k ? "chip--on" : ""}`, on: {click: () => { st.theme = k; st.group = []; draw(); }}}, t.name))),
+				h("div", {class: "wiz__gen"},
+					h("button", {class: "btn", disabled: !party.length, title: party.length ? "" : "Add heroes to the party first", on: {click: () => { st.group = DTEnc.generate(bestiary, levels, st.diff, st.theme); if (!st.group.length) toast("No creature of this kind fits this party"); draw(); }}}, st.group.length ? "↻ Another group" : "Choose the creatures"),
+					st.group.length ? h("span", null, Object.entries(counts).map(([n, k]) => `${k > 1 ? `${k}× ` : ""}${n}`).join(", "), " ", diffBadge(d)) : h("span", {class: "small muted"}, "or leave it empty and place them yourself")),
+				h("label", {class: "field"}, "Name of the fight", h("input", {value: st.name, placeholder: `Fight ${dg.fights.length + 1}`, on: {input: e => { st.name = e.target.value; }}})),
+				h("div", {class: "btnrow"},
+					h("button", {class: "btn btn--primary", disabled: !m, on: {click: () => {
+						const f = {id: uid(), name: st.name.trim() || `Fight ${dg.fights.length + 1}`, mapId: m.id, light: "map", level, enemies: st.group.length ? DTEnc.place(m, st.group) : []};
+						if (st.group.length) f.description = `${d?.label || ""} fight: ${Object.entries(counts).map(([n, k]) => `${k > 1 ? `${k}× ` : ""}${n}`).join(", ")}`;
+						dg.fights.push(f); normLevels(); saveSoon();
+						fightManager(dg.fights.indexOf(f));
+					}}}, st.group.length ? "Create and check the positions" : "Create and place the creatures"),
+					h("button", {class: "btn", on: {click: closeModal}}, "Cancel"))));
+		};
+		draw();
 	}
 
 	function renderFights () {
@@ -283,7 +346,7 @@
 					h("button", {class: "fcard__play fcard__play--online", title: `Play “${f.name || "this fight"}” online (players connect from anywhere)`, on: {click: () => playOnline(i)}}, "Online"),
 					h("button", {class: "fcard__play", title: `Play “${f.name || "this fight"}” on this server (players on your network)`, on: {click: () => play(i)}}, "▷")),
 				h("div", {class: "small muted"}, `${mapOf(f)?.name || "missing map"} · ${(f.light || "map") === "map" ? (mapOf(f)?.light === "dark" ? "darkness" : "bright") : f.light === "dark" ? "darkness" : "bright"}`),
-				h("div", {class: "small fcard__foes"}, Object.keys(counts).length ? Object.entries(counts).map(([n, k]) => `${k > 1 ? `${k}× ` : ""}${n}`).join(", ") : h("span", {class: "muted"}, "no creatures yet")),
+				h("div", {class: "small fcard__foes"}, diffBadge(fightDifficulty(f)), " ", Object.keys(counts).length ? Object.entries(counts).map(([n, k]) => `${k > 1 ? `${k}× ` : ""}${n}`).join(", ") : h("span", {class: "muted"}, "no creatures yet")),
 				h("div", {class: "fcard__pgs"}, party.length ? party.map(c => {
 					const on = !f.party?.length || f.party.includes(c.id);
 					return h("button", {class: `pgchip ${on ? "pgchip--on" : ""}`, title: `${c.name}: ${on ? "takes part in this fight (click to leave out)" : "left out of this fight (click to add)"}`, on: {click: () => {
@@ -329,7 +392,7 @@
 					h("input", {class: "lane__name", value: dg.levelNames[l] || "", placeholder: "name this level (optional)", on: {input: e => { dg.levelNames[l] = e.target.value; saveSoon(); }}}),
 					h("span", {class: "small muted"}, fs.length ? `${won}/${fs.length} won${l === cur ? " · the party is here" : ""}` : "empty"),
 					h("span", {style: {marginLeft: "auto", display: "flex", gap: "4px"}},
-						maps.length ? h("button", {class: "btn btn--sm", title: "A new fight on this level", on: {click: () => addFight(l, maps[0].id)}}, "+ Fight") : null,
+						h("button", {class: "btn btn--sm", title: "A new fight on this level (guided)", on: {click: () => addFight(l)}}, "+ Fight"),
 						dg.levels > 1 ? h("button", {class: "btn btn--sm", title: fs.length ? "Only an empty level can be removed" : "Remove this level", disabled: !!fs.length, on: {click: () => {
 							for (const f of dg.fights) if (f.level > l) f.level--;
 							const names = {}; for (const [k, v] of Object.entries(dg.levelNames)) { const n = Number(k); if (n < l) names[n] = v; else if (n > l) names[n - 1] = v; }
@@ -441,15 +504,28 @@
 	/* ---------------- managers ---------------- */
 
 	function modal (content) { const m = $("#modal"); fill(m, content); m.classList.remove("hidden"); m.onclick = e => { if (e.target === m) closeModal(); }; }
-	function closeModal () { const m = $("#modal"); m.classList.add("hidden"); fill(m); if (dg) { renderStatus(); renderFights(); renderNpcs(); } }
+	function closeModal () { const m = $("#modal"); m.classList.add("hidden"); fill(m); if (dg) { renderStatus(); renderFights(); renderNpcs(); renderGuide(); } }
 	window.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#modal").classList.contains("hidden") && !fm.active) closeModal(); });
 
+	let pregens = null;
+	/** the level the party is at (for new ready-made heroes) */
+	const pgLevel = () => { const ls = dg.party.map(charOf).filter(Boolean).map(levelOf); return ls.length ? Math.round(ls.reduce((a, b) => a + b, 0) / ls.length) : 1; };
 	async function charManager () {
 		chars = await api.list("characters");
+		pregens = pregens || await fetch("/api/pregens").then(r => r.json()).catch(() => []);
 		const back = encodeURIComponent(here());
 		modal(h("div", {class: "mbox"},
 			h("div", {class: "mbox__head"}, h("h3", null, "Character manager"), h("button", {class: "btn btn--sm", on: {click: closeModal}}, "✕")),
-			h("div", {class: "small muted"}, "Characters are made with the 5etools Characters builder. Tick the ones in this dungeon's party."),
+			h("div", {class: "pregen"},
+				h("b", null, "Add a ready-made hero"), h("span", {class: "small muted"}, " — every class, any level, ready to play (choices, spells and equipment filled in)"),
+				h("div", {class: "pregen__row"}, h("label", null, "Level ", (() => { const sel = h("select", {id: "pgLevel"}, Array.from({length: 20}, (_, k) => h("option", {value: k + 1, selected: k + 1 === pgLevel()}, k + 1))); return sel; })()),
+					(pregens || []).map(p => h("button", {class: "chip", title: `${p.name}: ${p.race} ${p.cls} (${p.sub}). ${p.notes}`, on: {click: async () => {
+						const lv = Number($("#pgLevel").value) || 1;
+						const r = await fetch("/api/pregens", {method: "POST", body: JSON.stringify({key: p.key, level: lv})}).then(x => x.json()).catch(() => null);
+						if (!r?.id) { toast("Could not make the hero"); return; }
+						dg.party.push(r.id); saveSoon(); toast(`${r.name} (${p.cls} ${lv}) joins the party`); charManager();
+					}}}, p.cls)))),
+			h("div", {class: "small muted"}, "Or tick your characters (made with the 5etools Characters builder) to put them in this campaign's party."),
 			h("div", {class: "mlist"}, chars.map(c => h("div", {class: "lrow"},
 				h("label", {class: "chk", title: "In the party"}, h("input", {type: "checkbox", checked: dg.party.includes(c.id), on: {change: e => { if (e.target.checked) dg.party.push(c.id); else dg.party = dg.party.filter(x => x !== c.id); saveSoon(); }}})),
 				avatar(c, 38),
@@ -588,8 +664,10 @@
 			on: {click: () => { fm.pick = npc ? {npc: npc.id, name: npc.monster, source: npc.source, size: npc.size, side: npc.side} : m; fmRender(); }}},
 			npc ? npc.name : m.name, h("small", null, npc ? `${npc.monster} · ${npc.source}` : `CR ${m.cr ?? "?"} · ${SIZE_NAME[m.size] || ""} · ${m.source}`));
 		const bestList = h("div", {class: "spawnlist"});
+		const fd = fightDifficulty(f);
 		fill(tools,
 			h("div", {class: "card"},
+				h("div", {class: "small"}, "Difficulty for the party: ", fd ? diffBadge(fd) : h("span", {class: "muted"}, f.enemies.length ? "add heroes to the party to measure it" : "no creatures yet"), fd ? h("span", {class: "muted"}, ` ${fd.adj} XP (hard from ${fd.th[2]}, deadly from ${fd.th[3]})`) : null),
 				h("div", {class: "row2"},
 					h("label", null, "Name", h("input", {value: f.name || "", on: {input: e => { f.name = e.target.value; saveSoon(); }}})),
 					h("label", null, "Level", h("select", {on: {change: e => { f.level = Number(e.target.value); normLevels(); fm.fi = dg.fights.indexOf(f); saveSoon(); fmRender(); }}},

@@ -87,6 +87,10 @@ canvas { display: block; width: 100%; height: 100%; cursor: default; }
 .abtn:disabled { opacity: .35; cursor: default; }
 .abtn--sel { border-color: var(--gold); background: #4b3a1c; }
 .abtn--spell { border-color: #5b4488; }
+.abtn--feat { border-color: #2f6b5a; }
+.abtn--mini { padding: 2px 7px; font-size: 11px; }
+.onhit { display: flex; flex-direction: column; gap: 4px; }
+.onhit__row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
 .slots { font-size: 11px; color: var(--muted); }
 .slots b { color: var(--text); }
 .card h3 { margin-bottom: 2px; }

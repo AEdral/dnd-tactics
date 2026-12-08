@@ -221,7 +221,7 @@
 		$("#btnPause").textContent = S.paused ? "Resume AI" : "Pause AI";
 		$("#btnPause").classList.toggle("btn--on", S.paused);
 		$("#btnConfirm").classList.toggle("btn--on", !!S.confirm); $("#btnConfirm").textContent = S.confirm ? "Confirm turns: on" : "Confirm turns";
-		document.querySelectorAll("[data-undo]").forEach(b => { const n = Number(b.dataset.undo); b.disabled = !S.undo || S.undo.length <= n; const hst = S.undo?.[n]; b.title = hst ? `Back to the start of ${hst.name}'s turn (round ${hst.round})` : "Nothing to undo"; });
+		{ const ub = $("#btnUndo"); const tg = S.undo; ub.disabled = !tg; ub.textContent = tg ? (tg.current ? "↶ Undo turn" : "↶ Previous turn") : "↶ Undo"; ub.title = tg ? (tg.current ? `Undo what happened in ${tg.name}'s turn: back to its start` : `Nothing done yet in this turn: back to the start of ${tg.name}'s turn (round ${tg.round})`) : "Nothing to undo"; }
 		const c = cur();
 		$("#turnBanner").textContent = S.phase === "combat" && c && S.awaiting === c.id ? `${c.name} has finished — ${dm ? "End turn when you're ready" : "the DM is telling what happens…"}` :
 			S.phase === "combat" && c ? `${c.name}'s turn${c.auto && !S.paused ? " (auto)" : c.owner === me.id ? " — your turn!" : ""}` : S.phase === "ended" ? (S.winner === "party" ? "Victory!" : "The party has fallen") : "Waiting for the DM to start the combat";
@@ -274,7 +274,7 @@
 		if (m.meta.includes("twinned")) n += 1;
 		return n;
 	}
-	const needsPoint = sp => (!!sp.area && (!sp.area.self || ["cone", "line"].includes(sp.area.shape))) || sp.fx === "mistyStep" || sp.fx === "summon";
+	const needsPoint = sp => (!!sp.area && (!sp.area.self || ["cone", "line"].includes(sp.area.shape))) || ["mistyStep", "summon", "conjure"].includes(sp.fx);
 	const noTarget = sp => !needsPoint(sp) && (sp.target === "self" || (sp.area && sp.area.self));
 
 	const VARIANT_INFO = {Avenger: "ranged: Radiant Bow, 150 ft.", Defender: "melee: Radiant Mace, +2 AC, gives temporary HP", Chaos: "", Mercy: "", Wrath: ""};
@@ -311,7 +311,7 @@
 				sp.quickOnly ? null : h("button", {class: `abtn ${!m.meta.includes("quickened") ? "abtn--sel" : ""}`, on: {click: () => { if (m.meta.includes("quickened")) toggleMeta("quickened"); }}}, "Action"),
 				h("button", {class: `abtn ${m.meta.includes("quickened") ? "abtn--sel" : ""}`, disabled: !m.meta.includes("quickened") && sorc.left - used < 2, on: {click: () => { if (!m.meta.includes("quickened")) toggleMeta("quickened"); }}},
 					"Bonus action", h("small", null, `Quickened Spell · 2 SP (${sorc.left - used} left)`))) : null,
-			sp.variants ? h("div", {class: `castp__ask ${m.variant ? "" : "castp__ask--todo"}`}, h("span", null, "Form:"), sp.variants.map(v => h("button", {class: `abtn ${m.variant === v ? "abtn--sel" : ""}`, on: {click: () => { m.variant = v; renderActions(); }}}, v, h("small", null, VARIANT_INFO[v] || "")))) : null,
+			sp.variants ? h("div", {class: `castp__ask ${m.variant ? "" : "castp__ask--todo"}`}, h("span", null, sp.variantType ? "Damage type:" : sp.fx === "summon" ? "Form:" : "Choose:"), sp.variants.map(v => h("button", {class: `abtn ${m.variant === v ? "abtn--sel" : ""}`, on: {click: () => { m.variant = v; renderActions(); }}}, v, h("small", null, VARIANT_INFO[v] || "")))) : null,
 			sorc && o.metamagic.some(mg => mg.id !== "quickened" && metaOk(mg.id)) ? h("div", {class: "abtns"}, h("span", {class: "small muted"}, `Metamagic (${sorc.left - used} SP left):`),
 				o.metamagic.filter(mg => mg.id !== "quickened" && metaOk(mg.id)).map(mg => h("button", {class: `abtn ${m.meta.includes(mg.id) ? "abtn--sel" : ""}`, title: META_INFO[mg.id] || "", disabled: !m.meta.includes(mg.id) && sorc.left - used < metaCost(mg.id),
 					on: {click: () => toggleMeta(mg.id)}}, `${mg.id[0].toUpperCase()}${mg.id.slice(1)}`, h("small", null, `${metaCost(mg.id)} SP · ${META_INFO[mg.id] || ""}`)))) : null,
@@ -363,14 +363,39 @@
 			add("Haste action", ["action", "move"], h("button", {class: "abtn", on: {click: () => cmd({t: "dash", haste: true})}}, "Dash", h("small", null, "haste")));
 			add("Haste action", ["action", "move"], h("button", {class: "abtn", on: {click: () => cmd({t: "disengage", haste: true})}}, "Disengage", h("small", null, "haste")));
 		}
-		for (const su of o.sustained.filter(x => x.enabled)) add("Ongoing spells", su.time === "action" ? "action" : "bonus", h("button", {class: `abtn abtn--spell ${sel("sustain", su.id)}`, on: {click: () => setMode({kind: "sustain", id: su.id, targets: su.targets})}}, su.name, h("small", null, su.time === "action" ? "action" : "bonus action")));
+		for (const su of o.sustained.filter(x => x.enabled)) add("Ongoing spells", su.time === "action" ? "action" : "bonus", h("button", {class: `abtn abtn--spell ${sel("sustain", su.id)}`, on: {click: () => su.auto ? cmd({t: "sustain", id: su.id}) : setMode({kind: "sustain", id: su.id, targets: su.targets, point: su.point})}}, su.name, h("small", null, `${su.time === "action" ? "action" : "bonus action"}${su.point ? " · click the map" : ""}`)));
+		// bonus attacks granted this turn (Martial Arts, Flurry of Blows, Frenzy)
+		if (o.bonusAtk) for (const a of o.bonusAtk.attacks) add(o.bonusAtk.name, "bonus", h("button", {class: `abtn ${sel("bonusAttack", a.id)}`, on: {click: () => setMode({kind: "bonusAttack", id: a.id, targets: a.targets})}}, a.name, h("small", null, `${o.bonusAtk.n} left`)));
+		// class features: Rage, Action Surge, Ki, Lay on Hands, Channel Divinity, Wild Shape...
+		for (const f of (o.features || []).filter(x => x.enabled)) {
+			const tags = f.time === "bonus" ? "bonus" : f.time === "action" ? "action" : ["action", "bonus"];
+			const when = f.time === "bonus" ? "bonus action" : f.time === "action" ? "action" : "free";
+			if (f.variants?.length) {
+				const grp = f.id === "wildShape" ? `Wild Shape (${when}${f.sub ? ` · ${f.sub}` : ""})` : "Class features";
+				for (const v of f.variants) {
+					const fm = (f.forms || []).find(x => x.name === v);
+					add(grp, tags, h("button", {class: "abtn abtn--feat", on: {click: () => cmd({t: "feature", id: f.id, variant: v})}}, f.id === "wildShape" || v === f.name ? v : `${f.name}: ${v}`, h("small", null, fm ? `CR ${fm.cr} · ${fm.hp} HP · AC ${fm.ac}` : [when, f.sub].filter(Boolean).join(" · "))));
+				}
+				continue;
+			}
+			add("Class features", tags, h("button", {class: `abtn abtn--feat ${sel("feature", f.id)}`, on: {click: () => f.target ? setMode({kind: "feature", id: f.id, targets: f.targets}) : cmd({t: "feature", id: f.id})}}, f.name, h("small", null, [when, f.sub].filter(Boolean).join(" · "))));
+		}
+		// what happens on a hit: Divine Smite, Stunning Strike (kept in the hero's settings)
+		if ((b.action || b.attacksLeft > 0 || o.bonusAtk) && o.riders && (o.riders.smite || o.riders.stun) && c.policy) {
+			const setP = p => send({t: "cmd", cmd: {t: "policy", uid: c.id, policy: p}});
+			const pick = (k, val, label, cur0) => h("button", {class: `abtn abtn--mini ${cur0 === val ? "abtn--sel" : ""}`, on: {click: () => setP({[k]: val})}}, label);
+			const sm = c.policy.smite ?? "crit"; const stn = c.policy.stun ?? true;
+			add("On hit", ["action", "bonus"], h("div", {class: "onhit"},
+				o.riders.smite ? h("div", {class: "onhit__row"}, h("span", null, "Divine Smite:"), pick("smite", "off", "Never", sm), pick("smite", "crit", "Critical hits", sm), pick("smite", "always", "Every hit", sm)) : null,
+				o.riders.stun ? h("div", {class: "onhit__row"}, h("span", null, "Stunning Strike (1 ki):"), pick("stun", false, "Off", stn), pick("stun", true, "On", stn)) : null));
+		}
 		for (const sp of o.spells) {
 			const g = sp.level ? `${ord(sp.level)} level` : "Cantrips";
 			if (sp.time === "reaction") { add("Reactions", "reaction", h("span", {class: "abtn abtn--spell abtn--info", title: "Cast automatically when it applies: set it below"}, sp.name, h("small", null, "reaction"))); continue; }
 			if (!(sp.enabled || mode?.id === sp.key)) continue;
 			const tag = sp.quickOnly || sp.time === "bonus" ? "bonus" : "action";
 			add(g, tag, h("button", {class: `abtn abtn--spell ${sel("spell", sp.key)}`, title: sp.supported ? "" : "No automation: the DM resolves the effect",
-				on: {click: () => setMode({kind: "spell", id: sp.key, sp, targets: sp.targets, chosen: [], meta: sp.quickOnly ? ["quickened"] : [], slot: sp.free ? "free" : sp.slots[0]?.key || null})}},
+				on: {click: () => setMode({kind: "spell", id: sp.key, sp, targets: sp.targets, chosen: [], meta: sp.quickOnly ? ["quickened"] : [], slot: sp.free ? "free" : sp.slots[0]?.key || null, variant: sp.variants && sp.fx !== "summon" ? sp.variants[0] : null})}},
 				sp.name, h("small", null, [sp.quickOnly ? "bonus (quickened)" : sp.time === "bonus" ? "bonus" : sp.time, sp.range ? `${sp.range} ft.` : sp.area ? "self" : "", sp.area ? `${sp.area.size}-ft ${sp.area.shape}` : "", sp.concentration ? "C" : "", sp.free ? `free ×${sp.free}` : "", sp.supported ? "" : "manual"].filter(Boolean).join(" · "))));
 		}
 		for (const sp of o.specials.filter(x => x.enabled)) add("Special", "action", h("button", {class: `abtn ${sel("special", sp.id)}`, disabled: !sp.ready, on: {click: () => setMode({kind: "special", id: sp.id, sp, targets: sp.targets})}},
@@ -409,6 +434,8 @@
 				h("div", {class: "econ"}, filters.map(pill),
 					b.hasteAction ? h("span", {class: "pill pill--on"}, "Haste action") : null,
 					o.sorcery ? h("span", {class: `pill ${o.sorcery.left > 0 ? "pill--on" : "pill--off"}`}, `SP ${o.sorcery.left}/${o.sorcery.max}`) : null,
+					(o.res || []).filter(r => r.max < 99).map(r => h("span", {class: `pill ${r.left > 0 ? "pill--on" : "pill--off"}`, title: r.name}, `${r.name} ${r.left}/${r.max}`)),
+					c.form ? h("span", {class: "pill pill--on", title: "Wild Shape"}, c.form) : null,
 					c.concentration ? h("span", {class: "pill pill--on", title: "Concentration"}, `◉ ${c.concentration}`) : null),
 				slotTxt.length ? h("div", {class: "slots"}, "Slots: ", slotTxt.map((x, i) => [i ? " · " : "", x])) : null,
 				!actionLeft ? h("div", {class: "small muted"}, b.bonus ? "Action used: what's left this turn." : "Action and bonus action used: you can still move, or end the turn.") : null,
@@ -632,7 +659,14 @@
 			chk("shield", "Shield when it turns a hit into a miss", hasSh),
 			hasCs ? h("label", {class: "chk"}, "Counterspell enemy spells of level ", h("select", {style: "width:auto;padding:1px 4px", on: {change: e => set({counterspell: Number(e.target.value)})}},
 				[[0, "never"], [1, "1+"], [2, "2+"], [3, "3+"], [4, "4+"], [5, "5+"], [6, "6+"]].map(([v, l]) => h("option", {value: v, selected: Number(pol.counterspell || 0) === v}, l)))) : null,
-			chk("favored", "Favored by the Gods on a failed save / missed attack", !!u.favored));
+			chk("favored", "Favored by the Gods on a failed save / missed attack", !!u.favored),
+			chk("uncanny", "Uncanny Dodge: halve the damage of a hit", !!u.cf?.uncannyDodge),
+			chk("deflect", "Deflect Missiles against ranged weapon hits", !!u.cf?.deflect),
+			chk("cutting", "Cutting Words when it turns a hit into a miss", !!u.cf?.cuttingWords),
+			chk("rebuke", "Hellish Rebuke against who damages you", (u.spells || []).some(sp => /^Hellish Rebuke\|/.test(sp.key))),
+			u.cf?.smite ? h("label", {class: "chk"}, "Divine Smite ", h("select", {style: "width:auto;padding:1px 4px", on: {change: e => set({smite: e.target.value})}},
+				[["off", "never"], ["crit", "on critical hits"], ["always", "on every hit"]].map(([v, l]) => h("option", {value: v, selected: (pol.smite ?? "crit") === v}, l)))) : null,
+			chk("stun", "Stunning Strike on every melee hit (1 ki)", !!u.cf?.stunning));
 	}
 
 	/* the combat log: newest first. Every action is one entry: a sentence in plain words (what happened), and under it
@@ -681,7 +715,8 @@
 		if (mode?.kind === "attack") t = `${touch ? "Tap" : "Click"} a highlighted creature to attack${touch ? "" : " · Esc to cancel"}`;
 		else if (mode?.kind === "spell") t = (needsPoint(mode.sp) ? "Click on the map" : noTarget(mode.sp) ? "Press Cast" : "Click highlighted creatures") + " · Esc to cancel";
 		else if (mode?.kind === "special") t = (mode.sp.area ? "Click where to place the area" : "Click a highlighted creature") + " · Esc to cancel";
-		else if (["sustain", "hasteAttack"].includes(mode?.kind)) t = "Click a highlighted creature · Esc to cancel";
+		else if (mode?.kind === "sustain" && mode.point) t = "Click a square on the map · Esc to cancel";
+		else if (["sustain", "hasteAttack", "feature", "bonusAttack"].includes(mode?.kind)) t = "Click a highlighted creature · Esc to cancel";
 		else if (mode?.kind === "shake") t = "Click the creature to shake awake";
 		else if (mode?.kind === "help") t = mode.step === 1 ? "Click the ally you help" : "Click the enemy";
 		else if (iControl()) t = `${touch ? "Tap" : "Click"} a lit square to move · ` + t;
@@ -860,6 +895,13 @@
 		for (const z of S.zones || []) {
 			const o = unitById(z.owner); if (!o) continue;
 			if (z.kind === "spiritGuardians") { const p = anim.get(o.id) || o; ctx.fillStyle = "rgba(255,230,140,.10)"; ctx.strokeStyle = "rgba(255,230,140,.5)"; ctx.beginPath(); ctx.arc(X(p.x + o.size / 2), Y(p.y + o.size / 2), (3 + o.size / 2) * s, 0, 7); ctx.fill(); ctx.stroke(); }
+			if (z.point && z.area && !["stinkingCloud", "spiritGuardians"].includes(z.kind)) {
+				const col = {fire: "255,120,40", radiant: "255,235,150", slashing: "210,210,230", piercing: "120,200,90", poison: "150,190,60", cold: "120,170,255", bludgeoning: "120,90,160", lightning: "160,200,255"}[z.type] || "180,160,255";
+				ctx.fillStyle = `rgba(${col},.16)`; ctx.strokeStyle = `rgba(${col},.55)`; ctx.setLineDash([5, 4]);
+				if (z.area.shape === "cube") { const n = z.area.size / 5; ctx.fillRect(X(z.point.x), Y(z.point.y), n * s, n * s); ctx.strokeRect(X(z.point.x), Y(z.point.y), n * s, n * s); }
+				else { ctx.beginPath(); ctx.arc(X(z.point.x + .5), Y(z.point.y + .5), (z.area.size / 5 + .5) * s, 0, 7); ctx.fill(); ctx.stroke(); }
+				ctx.setLineDash([]);
+			}
 			if (z.kind === "stinkingCloud" && z.point) { for (let i = 0; i < 14; i++) { const a = i / 14 * 7; const rr = (z.area.size / 5) * s * (.4 + .5 * rand(i, 3)); ctx.fillStyle = "rgba(150,190,60,.13)"; ctx.beginPath(); ctx.arc(X(z.point.x + .5) + Math.cos(a) * rr * .6, Y(z.point.y + .5) + Math.sin(a) * rr * .6, rr * .55, 0, 7); ctx.fill(); } }
 		}
 		// vision: squares the viewer's characters can't see are darker (never black)
@@ -1079,7 +1121,10 @@
 				if (u && mode.targets.includes(u.id)) { send({t: "cmd", cmd: {uid: S.current, t: "special", id: mode.id, targets: [u.id]}}); mode = null; }
 				return;
 			}
+			if (mode.kind === "sustain" && mode.point) { cmd({t: "sustain", id: mode.id, point: {x, y}}); mode = null; return; }
 			if (mode.kind === "sustain" && u && mode.targets.includes(u.id)) { cmd({t: "sustain", id: mode.id, targets: [u.id]}); mode = null; return; }
+			if (mode.kind === "feature" && u && mode.targets.includes(u.id)) { cmd({t: "feature", id: mode.id, targets: [u.id]}); mode = null; return; }
+			if (mode.kind === "bonusAttack" && u && mode.targets.includes(u.id)) { const left = S.options?.bonusAtk?.n || 0; cmd({t: "attack", attack: mode.id, target: u.id, bonusAtk: true}); if (left <= 1) mode = null; return; }
 			if (mode.kind === "hasteAttack" && u && mode.targets.includes(u.id)) { cmd({t: "attack", attack: mode.id, target: u.id, haste: true}); mode = null; return; }
 			if (mode.kind === "shake" && u) { cmd({t: "shake", target: u.id}); mode = null; return; }
 			if (mode.kind === "help" && u) {
@@ -1178,7 +1223,7 @@
 		const url = S.dungeon ? `${base}/join/${S.dungeon.id}/${d?.invite || ""}` : `${base}/?room=${S.room}`;
 		try { await navigator.clipboard.writeText(url); toast(`Player link copied: ${url}`); } catch (e) { prompt("Player link:", url); }
 	};
-	document.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => { if (confirm(b.title + "?")) send({t: "undo", n: Number(b.dataset.undo)}); });
+	$("#btnUndo").onclick = () => { if (S.undo) send({t: "undo"}); };
 	// characters of the library (Characters page): DM and players can bring one into the game
 	$("#btnLibChar").onclick = async () => {
 		const list = await fetch("/api/lib/characters").then(r => r.json()).catch(() => []);

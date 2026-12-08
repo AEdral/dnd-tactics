@@ -146,3 +146,7 @@
 }
 .tile, .linkbox, .chartile__top { min-width: 0; }
 .grid > * { min-width: 0; }
+.starts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; max-height: 46vh; overflow: auto; }
+.start { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); font: inherit; cursor: pointer; }
+.start small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.start.on { border-color: var(--gold); background: rgba(215,165,72,.12); }

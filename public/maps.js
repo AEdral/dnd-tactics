@@ -21,7 +21,8 @@
 			h("h3", null, "New map"),
 			h("label", null, "Name", h("input", {id: "nmName", value: "New map"})),
 			h("div", {class: "row2"}, h("label", null, "Width", h("input", {id: "nmW", type: "number", min: 8, max: 80, value: 30})), h("label", null, "Height", h("input", {id: "nmH", type: "number", min: 8, max: 80, value: 20}))),
-			h("label", null, "Start from", h("select", {id: "nmFrom"}, h("option", {value: ""}, "Empty room"), h("option", {value: "outdoor"}, "Empty field (outdoor)"), tpls.map(t => h("option", {value: `tpl:${t.id}`}, `Template: ${t.name}`)))),
+			h("label", null, "Start from", h("select", {id: "nmFrom"}, Object.entries(DTMapGen.KINDS).map(([k, n]) => h("option", {value: `gen:${k}`}, n)), h("option", {value: ""}, "Empty room"), h("option", {value: "outdoor"}, "Empty field (outdoor)"), tpls.map(t => h("option", {value: `tpl:${t.id}`}, `Template: ${t.name}`)))),
+			h("p", {class: "small muted", style: "margin:2px 0 6px"}, "A generated map is ready to use: the heroes start on the left. Create it, then paint over it, or create again for another one."),
 			h("button", {class: "btn btn--primary", on: {click: newMap}}, "Create"));
 		fill($("#list"), newForm,
 			h("h3", {style: "margin-top:14px"}, "Saved maps"),
@@ -35,7 +36,10 @@
 		const w = Math.max(8, Math.min(80, Number($("#nmW").value) || 30)); const hh = Math.max(8, Math.min(80, Number($("#nmH").value) || 20));
 		const from = $("#nmFrom").value;
 		let m;
-		if (from.startsWith("tpl:")) {
+		if (from.startsWith("gen:")) {
+			const g = DTMapGen[from.slice(4)](w, hh);
+			m = {name: ($("#nmName").value !== "New map" && $("#nmName").value) || DTMapGen.KINDS[from.slice(4)].replace(/ \(generated\)/, ""), w, h: hh, tiles: g.tiles, theme: g.theme, light: g.light, props: [], partySpawns: g.partySpawns};
+		} else if (from.startsWith("tpl:")) {
 			const sc = await fetch(`/api/scenario?id=${from.slice(4)}`).then(r => r.json());
 			m = {name: $("#nmName").value || sc.name, w: sc.map.w, h: sc.map.h, tiles: sc.map.tiles.slice(), theme: sc.theme, light: sc.light || (sc.theme === "crypt" ? "dark" : "bright"), props: [], partySpawns: sc.partySpawns || []};
 		} else {

@@ -1,0 +1,177 @@
+{
+ "id": "tpl-campaign-temple",
+ "name": "Template — The Sunken Temple",
+ "description": "For 4 heroes of level 5 (paladin, ranger, sorcerer, warlock): a flooded temple of a sea god, sahuagin raiders, the hungry dead, and a young black dragon in the deep pool.",
+ "party": [
+  "tpl-pc-paladin-l5",
+  "tpl-pc-ranger-l5",
+  "tpl-pc-sorcerer-l5",
+  "tpl-pc-warlock-l5"
+ ],
+ "npcs": [
+  {
+   "id": "tpl-npc-priestess",
+   "name": "Priestess Shaal",
+   "monster": "Sahuagin Priestess",
+   "source": "MM",
+   "size": "M",
+   "side": "enemy",
+   "token": null,
+   "notes": "Leads the raiders; offers the heroes to the dragon if she is captured."
+  },
+  {
+   "id": "tpl-npc-dragon",
+   "name": "Vithrax the Drowned",
+   "monster": "Young Black Dragon",
+   "source": "MM",
+   "size": "L",
+   "side": "enemy",
+   "token": null,
+   "notes": "Lairs in the deep pool. Breathes acid on the first round, then fights from the water."
+  }
+ ],
+ "fights": [
+  {
+   "id": "tpl-temple-1",
+   "level": 1,
+   "name": "The flooded nave",
+   "mapId": "tpl-map-temple",
+   "light": "map",
+   "description": "Sahuagin raiders and their priestess (hard: 2600 XP).",
+   "enemies": [
+    {
+     "monster": "Sahuagin",
+     "source": "MM",
+     "x": 12,
+     "y": 3,
+     "side": "enemy"
+    },
+    {
+     "monster": "Sahuagin",
+     "source": "MM",
+     "x": 24,
+     "y": 11,
+     "side": "enemy"
+    },
+    {
+     "npc": "tpl-npc-priestess",
+     "x": 20,
+     "y": 6,
+     "monster": "Sahuagin Priestess",
+     "source": "MM",
+     "size": "M",
+     "side": "enemy"
+    },
+    {
+     "monster": "Sahuagin",
+     "source": "MM",
+     "x": 16,
+     "y": 5,
+     "side": "enemy"
+    },
+    {
+     "monster": "Sahuagin",
+     "source": "MM",
+     "x": 17,
+     "y": 9,
+     "side": "enemy"
+    },
+    {
+     "monster": "Sahuagin",
+     "source": "MM",
+     "x": 22,
+     "y": 9,
+     "side": "enemy"
+    },
+    {
+     "monster": "Sahuagin",
+     "source": "MM",
+     "x": 14,
+     "y": 11,
+     "side": "enemy"
+    }
+   ]
+  },
+  {
+   "id": "tpl-temple-2",
+   "level": 2,
+   "name": "The crypt below",
+   "mapId": "tpl-map-temple",
+   "light": "map",
+   "description": "Ghouls led by two ghasts (deadly: 4000 XP). Take a short rest after.",
+   "enemies": [
+    {
+     "monster": "Ghast",
+     "source": "MM",
+     "x": 12,
+     "y": 4,
+     "side": "enemy"
+    },
+    {
+     "monster": "Ghast",
+     "source": "MM",
+     "x": 20,
+     "y": 9,
+     "side": "enemy"
+    },
+    {
+     "monster": "Ghoul",
+     "source": "MM",
+     "x": 16,
+     "y": 6,
+     "side": "enemy"
+    },
+    {
+     "monster": "Ghoul",
+     "source": "MM",
+     "x": 17,
+     "y": 11,
+     "side": "enemy"
+    },
+    {
+     "monster": "Ghoul",
+     "source": "MM",
+     "x": 22,
+     "y": 6,
+     "side": "enemy"
+    },
+    {
+     "monster": "Ghoul",
+     "source": "MM",
+     "x": 14,
+     "y": 9,
+     "side": "enemy"
+    }
+   ]
+  },
+  {
+   "id": "tpl-temple-3",
+   "level": 3,
+   "name": "The dragon's pool",
+   "mapId": "tpl-map-temple",
+   "light": "map",
+   "description": "Vithrax the young black dragon (hard: 2900 XP).",
+   "enemies": [
+    {
+     "npc": "tpl-npc-dragon",
+     "x": 21,
+     "y": 6,
+     "monster": "Young Black Dragon",
+     "source": "MM",
+     "size": "L",
+     "side": "enemy"
+    }
+   ]
+  }
+ ],
+ "status": {},
+ "done": [],
+ "updatedAt": 1796688000000,
+ "levels": 3,
+ "levelNames": {
+  "1": "The flooded nave",
+  "2": "The crypt below",
+  "3": "The dragon's pool"
+ },
+ "template": true
+}

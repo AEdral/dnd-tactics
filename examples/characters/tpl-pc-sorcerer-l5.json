@@ -1,0 +1,238 @@
+{
+ "id": "tpl-pc-sorcerer-l5",
+ "schema": 2,
+ "name": "Ignis Varr",
+ "player": "",
+ "alignment": "",
+ "xp": 0,
+ "portrait": "",
+ "appearance": {
+  "age": "",
+  "height": "",
+  "weight": "",
+  "eyes": "",
+  "hair": "",
+  "skin": "",
+  "gender": "",
+  "faith": ""
+ },
+ "settings": {
+  "abilityMethod": "standard",
+  "hpMethod": "fixed",
+  "optionalFeatures": true
+ },
+ "race": {
+  "name": "Tiefling",
+  "source": "PHB"
+ },
+ "subrace": null,
+ "background": null,
+ "classes": [
+  {
+   "name": "Sorcerer",
+   "source": "PHB",
+   "subclass": {
+    "name": "Draconic Bloodline",
+    "source": "PHB",
+    "shortName": "Draconic"
+   },
+   "level": 5
+  }
+ ],
+ "base": {
+  "str": 8,
+  "dex": 14,
+  "con": 13,
+  "int": 12,
+  "wis": 10,
+  "cha": 15
+ },
+ "extra": {
+  "str": 0,
+  "dex": 0,
+  "con": 0,
+  "int": 0,
+  "wis": 0,
+  "cha": 0
+ },
+ "rolls": [],
+ "choices": {
+  "cls0:prof>skill": [
+   "arcana",
+   "intimidation"
+  ],
+  "cls0>opt:Metamagic": [
+   {
+    "name": "Quickened Spell",
+    "source": "PHB"
+   },
+   {
+    "name": "Twinned Spell",
+    "source": "PHB"
+   }
+  ],
+  "race>ability": {
+   "opt": 2,
+   "picks": []
+  },
+  "cls0:asi@4": {
+   "mode": "asi"
+  },
+  "cls0:asi@4>ability": {
+   "opt": 0,
+   "picks": [
+    "cha"
+   ]
+  }
+ },
+ "skills": {},
+ "saveExtra": {},
+ "profsExtra": "",
+ "languagesExtra": "",
+ "extraFeats": [],
+ "spells": [
+  {
+   "name": "Fire Bolt",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Sorcerer",
+   "prepared": true
+  },
+  {
+   "name": "Ray of Frost",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Sorcerer",
+   "prepared": true
+  },
+  {
+   "name": "Mage Hand",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Sorcerer",
+   "prepared": true
+  },
+  {
+   "name": "Light",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Sorcerer",
+   "prepared": true
+  },
+  {
+   "name": "Shield",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Sorcerer",
+   "prepared": true
+  },
+  {
+   "name": "Magic Missile",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Sorcerer",
+   "prepared": true
+  },
+  {
+   "name": "Burning Hands",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Sorcerer",
+   "prepared": true
+  },
+  {
+   "name": "Scorching Ray",
+   "source": "PHB",
+   "level": 2,
+   "cls": "Sorcerer",
+   "prepared": true
+  },
+  {
+   "name": "Fireball",
+   "source": "PHB",
+   "level": 3,
+   "cls": "Sorcerer",
+   "prepared": true
+  }
+ ],
+ "inventory": [
+  {
+   "id": "mxf327sbnie6u2",
+   "name": "Dagger",
+   "source": "PHB",
+   "qty": 2,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d4",
+    "dmgType": "P",
+    "property": [
+     "F",
+     "L",
+     "T"
+    ],
+    "weight": 1,
+    "value": 200,
+    "range": "20/60",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327sb2e5sej",
+   "name": "Light Crossbow",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": false,
+   "attuned": false,
+   "snap": {
+    "type": "R",
+    "dmg1": "1d8",
+    "dmgType": "P",
+    "property": [
+     "A",
+     "LD",
+     "2H"
+    ],
+    "weight": 5,
+    "value": 2500,
+    "range": "80/320",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  }
+ ],
+ "currency": {
+  "cp": 0,
+  "sp": 0,
+  "ep": 0,
+  "gp": 0,
+  "pp": 0
+ },
+ "startingEquipment": {},
+ "hp": {
+  "current": null,
+  "temp": 0,
+  "maxOverride": null,
+  "bonus": 0,
+  "rolls": {}
+ },
+ "misc": {
+  "ac": 0,
+  "init": 0,
+  "speed": 0
+ },
+ "tracking": {
+  "slotsUsed": {},
+  "hitDiceUsed": 0,
+  "deathSuccess": 0,
+  "deathFail": 0,
+  "inspiration": false
+ },
+ "notes": "Sorcerer (Draconic Bloodline). Fire Bolt and Scorching Ray; Quickened and Twinned Spell with sorcery points; Shield when hit.",
+ "createdAt": 1796757562091,
+ "updatedAt": 1796688000000
+}

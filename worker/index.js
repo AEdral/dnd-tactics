@@ -74,7 +74,8 @@ export class GameSession {
 		if (!meta) return false;
 		const room = await this.ctx.storage.get("room");
 		this.meta = meta;
-		this.room = {...room, history: [], clients: null};
+		const history = await this.ctx.storage.get("history");
+		this.room = {...room, history: Array.isArray(history) ? history : [], clients: null};
 		return true;
 	}
 	persistSoon () {
@@ -86,6 +87,10 @@ export class GameSession {
 		const r = this.room;
 		if (r.st.log.length > LOG_KEEP) r.st.log = r.st.log.slice(-LOG_KEEP);
 		await this.ctx.storage.put("room", {code: r.code, st: r.st, players: r.players, paused: r.paused, confirm: !!r.confirm, awaiting: r.awaiting || null, scenarioId: null, dungeon: r.dungeon || null});
+		// the turn starts for the DM's Undo (only the last few: storage values have a size limit)
+		const keep = []; let size = 0;
+		for (const h of [...(r.history || [])].reverse()) { size += h.state.length; if (size > 1.5e6) break; keep.unshift(h); }
+		await this.ctx.storage.put("history", keep);
 	}
 	/** the session stays alive while it is used: SESSION_IDLE_HOURS after the last use, it is deleted */
 	async touch () {

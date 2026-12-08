@@ -1,0 +1,248 @@
+{
+ "id": "tpl-pc-druid",
+ "schema": 2,
+ "name": "Thistle Greenbough",
+ "player": "",
+ "alignment": "",
+ "xp": 0,
+ "portrait": "",
+ "appearance": {
+  "age": "",
+  "height": "",
+  "weight": "",
+  "eyes": "",
+  "hair": "",
+  "skin": "",
+  "gender": "",
+  "faith": ""
+ },
+ "settings": {
+  "abilityMethod": "standard",
+  "hpMethod": "fixed",
+  "optionalFeatures": true
+ },
+ "race": {
+  "name": "Elf",
+  "source": "PHB"
+ },
+ "subrace": {
+  "name": "Wood",
+  "source": "PHB"
+ },
+ "background": null,
+ "classes": [
+  {
+   "name": "Druid",
+   "source": "PHB",
+   "subclass": {
+    "name": "Circle of the Moon",
+    "source": "PHB",
+    "shortName": "Moon"
+   },
+   "level": 3
+  }
+ ],
+ "base": {
+  "str": 10,
+  "dex": 14,
+  "con": 13,
+  "int": 12,
+  "wis": 15,
+  "cha": 8
+ },
+ "extra": {
+  "str": 0,
+  "dex": 0,
+  "con": 0,
+  "int": 0,
+  "wis": 0,
+  "cha": 0
+ },
+ "rolls": [],
+ "choices": {
+  "cls0:prof>skill": [
+   "nature",
+   "perception"
+  ],
+  "race>ability": {
+   "opt": 2,
+   "picks": []
+  }
+ },
+ "skills": {},
+ "saveExtra": {},
+ "profsExtra": "",
+ "languagesExtra": "",
+ "extraFeats": [],
+ "spells": [
+  {
+   "name": "Shillelagh",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Druid",
+   "prepared": true
+  },
+  {
+   "name": "Produce Flame",
+   "source": "PHB",
+   "level": 0,
+   "cls": "Druid",
+   "prepared": true
+  },
+  {
+   "name": "Healing Word",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Druid",
+   "prepared": true
+  },
+  {
+   "name": "Entangle",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Druid",
+   "prepared": true
+  },
+  {
+   "name": "Thunderwave",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Druid",
+   "prepared": true
+  },
+  {
+   "name": "Cure Wounds",
+   "source": "PHB",
+   "level": 1,
+   "cls": "Druid",
+   "prepared": true
+  },
+  {
+   "name": "Moonbeam",
+   "source": "PHB",
+   "level": 2,
+   "cls": "Druid",
+   "prepared": true
+  },
+  {
+   "name": "Barkskin",
+   "source": "PHB",
+   "level": 2,
+   "cls": "Druid",
+   "prepared": true
+  },
+  {
+   "name": "Flaming Sphere",
+   "source": "PHB",
+   "level": 2,
+   "cls": "Druid",
+   "prepared": true
+  }
+ ],
+ "inventory": [
+  {
+   "id": "mxf327qf14tomz",
+   "name": "Leather Armor",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "LA",
+    "ac": 11,
+    "weight": 10,
+    "value": 1000,
+    "rarity": "none",
+    "armor": true
+   }
+  },
+  {
+   "id": "mxf327qfxjkyep",
+   "name": "Shield",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "S",
+    "ac": 2,
+    "weight": 6,
+    "value": 1000,
+    "rarity": "none"
+   }
+  },
+  {
+   "id": "mxf327qg5qwq7f",
+   "name": "Quarterstaff",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": true,
+   "attuned": false,
+   "snap": {
+    "type": "M",
+    "dmg1": "1d6",
+    "dmg2": "1d8",
+    "dmgType": "B",
+    "property": [
+     "V"
+    ],
+    "weight": 4,
+    "value": 20,
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  },
+  {
+   "id": "mxf327qgbl0sad",
+   "name": "Sling",
+   "source": "PHB",
+   "qty": 1,
+   "equipped": false,
+   "attuned": false,
+   "snap": {
+    "type": "R",
+    "dmg1": "1d4",
+    "dmgType": "B",
+    "property": [
+     "A"
+    ],
+    "value": 10,
+    "range": "30/120",
+    "rarity": "none",
+    "weaponCategory": "simple",
+    "weapon": true
+   }
+  }
+ ],
+ "currency": {
+  "cp": 0,
+  "sp": 0,
+  "ep": 0,
+  "gp": 0,
+  "pp": 0
+ },
+ "startingEquipment": {},
+ "hp": {
+  "current": null,
+  "temp": 0,
+  "maxOverride": null,
+  "bonus": 0,
+  "rolls": {}
+ },
+ "misc": {
+  "ac": 0,
+  "init": 0,
+  "speed": 0
+ },
+ "tracking": {
+  "slotsUsed": {},
+  "hitDiceUsed": 0,
+  "deathSuccess": 0,
+  "deathFail": 0,
+  "inspiration": false
+ },
+ "notes": "Druid (Circle of the Moon). Wild Shape as a bonus action into a beast (Brown Bear, Dire Wolf...), heals itself with spell slots while transformed. Moonbeam and Entangle from afar.",
+ "createdAt": 1796757562023,
+ "updatedAt": 1796688000000
+}
