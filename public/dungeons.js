@@ -32,7 +32,7 @@
 	const layers = new Map();
 	async function layerOf (m) {
 		const key = `${m.id}:${m.updatedAt}`;
-		if (!layers.has(key)) layers.set(key, (async () => DTMap.build(m, {theme: m.theme, propImgs: await DTMap.loadProps(m), grid: false}))());
+		if (!layers.has(key)) layers.set(key, (async () => DTMap.build(m, {theme: m.theme, propImgs: await DTMap.loadProps(m), grid: false, T: 32}))());
 		return layers.get(key);
 	}
 	const tokens = new Map(); // key → Promise<{img, scale}|null>

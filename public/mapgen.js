@@ -24,7 +24,7 @@
 		for (let k = 0; k < 2; k++) g = g.map((row, Y) => row.map((c, X) => { if (!X || !Y || X === w - 1 || Y === h - 1) return "#"; let n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (g[Y + dy][X + dx] === "#") n++; return n >= 6 ? "#" : n <= 2 ? "." : c; }));
 		for (let i = 0; i < w * h / 40; i++) { const X = 1 + R(w - 2), Y = 1 + R(h - 2); if (g[Y][X] === ".") g[Y][X] = ["r", "p", ","][R(3)]; }
 		const pool = 2 + R(w - 6); for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 4; dx++) { const Y = Math.floor(h / 3) + dy, X = Math.floor(w / 2) + dx - 2 + (pool % 3); if (g[Y]?.[X] === ".") g[Y][X] = "~"; }
-		return out(g, spawnsOf(g), {theme: "crypt", light: "dark"});
+		return out(g, spawnsOf(g), {theme: "crypt", light: "dark", floor: "cave"});
 	}
 	/** dungeon rooms joined by corridors, with doors */
 	function rooms (w, h) {
@@ -48,7 +48,7 @@
 		for (const r of list.slice(1)) { if (r.w > 5 && r.h > 4) { g[r.y + 1][r.x + 1] = "p"; g[r.y + 1][r.x + r.w - 2] = "p"; } if (Math.random() < 0.5) g[r.y + r.h - 1][r.x + R(r.w)] = "c"; }
 		const first = list[0];
 		const sp = []; for (let y = first.y; y < first.y + first.h && sp.length < 6; y++) for (let x = first.x; x < first.x + first.w && sp.length < 6; x++) if (g[y][x] === ".") sp.push([x, y]);
-		return out(g, sp, {theme: "crypt", light: "dark"});
+		return out(g, sp, {theme: "crypt", light: "dark", floor: "built"});
 	}
 	/** a clearing in the woods: trees at the edges, brush, rocks */
 	function forest (w, h) {

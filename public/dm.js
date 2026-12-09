@@ -167,7 +167,7 @@
 	}
 
 	async function thumb (cv, m) {
-		const layer = DTMap.build(m, {theme: m.theme, propImgs: await DTMap.loadProps(m), grid: false});
+		const layer = DTMap.build(m, {theme: m.theme, propImgs: await DTMap.loadProps(m), grid: false, T: 12});
 		const g = cv.getContext("2d"); g.fillStyle = "#0d0b09"; g.fillRect(0, 0, cv.width, cv.height);
 		const s = Math.min(cv.width / m.w, cv.height / m.h); g.drawImage(layer, (cv.width - m.w * s) / 2, (cv.height - m.h * s) / 2, m.w * s, m.h * s);
 	}

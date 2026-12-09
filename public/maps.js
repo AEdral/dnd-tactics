@@ -21,7 +21,7 @@
 		if (thumbs.has(key)) { const src = thumbs.get(key); const cc = h("canvas", {class: "mcard__img", width: src.width, height: src.height}); cc.getContext("2d").drawImage(src, 0, 0); return cc; }
 		const c = h("canvas", {class: "mcard__img", width: 220, height: 124});
 		(async () => {
-			const layer = DTMap.build(m, {theme: m.theme, propImgs: await DTMap.loadProps(m), grid: false});
+			const layer = DTMap.build(m, {theme: m.theme, propImgs: await DTMap.loadProps(m), grid: false, T: 12});
 			const g = c.getContext("2d"); g.fillStyle = "#0b0907"; g.fillRect(0, 0, c.width, c.height);
 			const s = Math.min(c.width / m.w, c.height / m.h); g.drawImage(layer, (c.width - m.w * s) / 2, (c.height - m.h * s) / 2, m.w * s, m.h * s);
 			thumbs.set(key, c);
@@ -71,7 +71,7 @@
 		let m;
 		if (from.startsWith("gen:")) {
 			const g = DTMapGen[from.slice(4)](w, hh);
-			m = {name: $("#nmName").value.trim() || DTMapGen.KINDS[from.slice(4)].replace(/ \(generated\)/, ""), w, h: hh, tiles: g.tiles, theme: g.theme, light: g.light, props: [], partySpawns: g.partySpawns};
+			m = {name: $("#nmName").value.trim() || DTMapGen.KINDS[from.slice(4)].replace(/ \(generated\)/, ""), w, h: hh, tiles: g.tiles, theme: g.theme, light: g.light, props: [], partySpawns: g.partySpawns, ...(g.floor ? {floor: g.floor} : {})};
 		} else if (from.startsWith("tpl:")) {
 			const sc = await fetch(`/api/scenario?id=${from.slice(4)}`).then(r => r.json());
 			m = {name: $("#nmName").value || sc.name, w: sc.map.w, h: sc.map.h, tiles: sc.map.tiles.slice(), theme: sc.theme, light: sc.light || (sc.theme === "crypt" ? "dark" : "bright"), props: [], partySpawns: sc.partySpawns || []};
@@ -157,11 +157,18 @@
 	/* ---------------- drawing ---------------- */
 
 	let rebuildT = null;
-	function rebuildSoon () { if (rebuildT) return; rebuildT = requestAnimationFrame(() => { rebuildT = null; rebuild(); }); }
+	// while painting: a quick, smaller picture at once; the full one when the hand stops
+	let fullT = null;
+	function rebuildSoon () {
+		if (rebuildT) return;
+		rebuildT = requestAnimationFrame(() => { rebuildT = null; if (!map) return; layer = DTMap.build(map, {theme: map.theme, propImgs, T: 16}); draw(); clearTimeout(fullT); fullT = setTimeout(rebuild, 400); });
+	}
+	let artImgs = null;
 	async function rebuild () {
 		if (!map) { layer = null; draw(); return; }
 		propImgs = await DTMap.loadProps(map);
-		layer = DTMap.build(map, {theme: map.theme, propImgs});
+		if (!artImgs) artImgs = await DTMap.loadArt();
+		layer = DTMap.build(map, {theme: map.theme, propImgs, artImgs});
 		draw();
 	}
 	function fit () {
@@ -290,9 +297,10 @@
 		const k = t + theme; if (swatchCache[k]) return swatchCache[k];
 		const m = {w: 3, h: 3, tiles: [t + t + t, t + t + t, t + t + t]};
 		if (t === "T" || t === "p") m.tiles = [". .".replace(/ /g, "."), "." + t + ".", "..."];
-		const c = DTMap.build(m, {theme, grid: false});
-		const out = document.createElement("canvas"); out.width = 44; out.height = 44;
-		out.getContext("2d").drawImage(c, 48, 48, 48, 48, 0, 0, 44, 44);
+		if (t === "#") m.tiles = [".##", ".##", "..."];
+		const c = DTMap.build(m, {theme, grid: false, T: 40});
+		const out = document.createElement("canvas"); out.width = 80; out.height = 80;
+		out.getContext("2d").drawImage(c, 20, 20, 80, 80, 0, 0, 80, 80);
 		return (swatchCache[k] = out.toDataURL());
 	}
 	let assetResults = [];

@@ -394,6 +394,15 @@ Sphere, Cloud of Daggers, clouds, darkness, Spirit Guardians) keep moving while 
 The pages at the top of the tools (`/maps.html`, `/characters.html`, `/dungeons.html`, also linked from the start page)
 save into the `library/` folder of the game (one JSON per map, character and dungeon; uploaded pictures in `library/tokens/`).
 
+**How maps look.** The rules work on squares, but the map is painted, in the style of Inkarnate: grass, dirt, cave
+floor, flagstones and planks are painted textures that blend into each other along soft, uneven borders; tufts,
+flowers, pebbles, cracks, moss and bones are scattered on the ground; water has a wet bank, depth, ripples and foam
+along the shore; walls and cliffs are rock with a lit rim and a soft shadow on the floor (built walls in courses of
+blocks, caves rounded and rough); trees (leafy or firs), bushes, boulders, pillars, rubble, crates, coffins, doors and
+stairs are drawn with their shadows. Where the art pack has map pictures (textures, trees, rocks…) they are used as
+stamps instead. The picture is painted once per map (a 30×20 map in about a quarter of a second) and kept: moving a
+picture or playing does not repaint it; while you paint terrain the editor shows a quick preview, then the full map.
+
 **Maps** — draw a battle map square by square:
 - *Terrain* paints what the rules use: floor, dirt, wooden floor, wall, door, shallow water (difficult), deep water (blocks),
   rubble, brush, stairs (difficult), tree (blocks, half cover), pillar/boulder (blocks movement and sight), crate/coffin/low wall
