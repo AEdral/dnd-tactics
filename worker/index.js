@@ -55,7 +55,9 @@ export default {
 		}
 		if (url.pathname.startsWith("/api/access/")) {
 			if (!env.REGISTRY) return json(404, {error: "This server has no access requests"});
-			return env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(new Request(`https://registry${url.pathname}${url.search}`, req));
+			const fwd = new Request(`https://registry${url.pathname}${url.search}`, req);
+			fwd.headers.set("x-public-origin", url.origin);
+			return env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(fwd);
 		}
 		if (url.pathname === "/api/sessions" && req.method === "POST") {
 			const key = req.headers.get("x-create-key") || "";
@@ -306,7 +308,7 @@ export class Registry {
 			reqs[id] = {id, poll, name, contact: String(b.contact || "").trim().slice(0, 120), note: String(b.note || "").trim().slice(0, 300), at: Date.now(), status: "pending"};
 			await save();
 			this.lastMailError = null;
-			const mailed = await this.mail(reqs[id], url.origin);
+			const mailed = await this.mail(reqs[id], req.headers.get("x-public-origin") || url.origin);
 			const missing = ["ADMIN_KEY", "OWNER_EMAIL", "RESEND_API_KEY"].filter(k => !env[k]);
 			return json(200, {id, poll, mailed, why: mailed ? null : missing.length ? `the server is missing: ${missing.join(", ")}` : this.lastMailError});
 		}

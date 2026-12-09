@@ -108,6 +108,10 @@ node server.js          # or start.bat (Windows, double-click) / bash start.sh (
 Open <http://localhost:3000>. The first start downloads the 5etools data it needs into `cache/`
 (to use a local copy instead: `DATA_DIR=path/to/5etools-src/data node server.js`).
 
+On Windows the first double-click on `start.bat` also adds a **Behold** shortcut, with the Behold icon,
+to the desktop and the Start menu (`public/behold.ico`). If you move the folder, delete the shortcuts
+and start `start.bat` again to recreate them.
+
 ## Art: tokens and map assets (Forgotten Adventures)
 
 The game can use the tokens and mapmaking assets of [Forgotten Adventures](https://www.forgotten-adventures.net/live-gallery/).
