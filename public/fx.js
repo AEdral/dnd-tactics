@@ -235,5 +235,33 @@
 		return alive || !!zones?.length;
 	}
 
-	window.DTFx = {start, draw, burst, count: () => parts.length};
+	/** a particle system of its own (the title screen's scenes): the same sprites, motion and fading as the spells.
+	 *  add({x, y, vx, vy, drag, grav, size, size2, alpha, kind, add, color, life, t}) in pixels; draw(ctx, now) */
+	function pool (max = 1600) {
+		const list = [];
+		return {
+			add (o) { if (list.length < max) list.push({vx: 0, vy: 0, drag: 0, grav: 0, size: 4, size2: null, alpha: 1, kind: "glow", add: true, rot: 0, spin: 0, ...o, t: o.t ?? performance.now(), life: o.life ?? 600}); },
+			count: () => list.length,
+			draw (ctx, now, filter) {
+				for (let i = 0; i < list.length; i++) {
+					const p = list[i]; const age = now - p.t;
+					if (age > p.life) { list[i] = list[list.length - 1]; list.pop(); i--; continue; }
+					if (age < 0 || (filter && !filter(p))) continue;
+					const q = age / p.life; const sec = age / 1000;
+					const dragF = p.drag ? (1 - Math.exp(-p.drag * sec)) / p.drag : sec;
+					const x = p.x + p.vx * dragF + (p.wob ? Math.sin(sec * p.wob + p.ph) * p.wobA : 0); const y = p.y + p.vy * dragF + .5 * p.grav * sec * sec;
+					const size = p.size2 == null ? p.size : p.size + (p.size2 - p.size) * q;
+					const fade = q < (p.fadeIn ?? .15) ? q / (p.fadeIn ?? .15) : 1 - (q - (p.fadeIn ?? .15)) / (1 - (p.fadeIn ?? .15));
+					ctx.globalAlpha = Math.max(0, p.alpha * fade);
+					ctx.globalCompositeOperation = p.add ? "lighter" : "source-over";
+					const img = sprite(p.kind, p.color);
+					if (p.rot || p.spin) { ctx.save(); ctx.translate(x, y); ctx.rotate(p.rot + p.spin * sec); ctx.drawImage(img, -size, -size, size * 2, size * 2); ctx.restore(); }
+					else ctx.drawImage(img, x - size, y - size, size * 2, size * 2);
+				}
+				ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+			},
+		};
+	}
+
+	window.DTFx = {start, draw, burst, pool, sprite, PAL, count: () => parts.length};
 })();

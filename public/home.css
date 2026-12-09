@@ -184,3 +184,7 @@
 .title__foot { position: absolute; left: 0; right: 0; bottom: 10px; z-index: 1; display: flex; justify-content: space-between; padding: 0 16px; color: rgba(220,200,160,.45); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; pointer-events: none; }
 .title .camp { background: rgba(14,11,8,.78); border-radius: 16px; padding: 20px; backdrop-filter: blur(6px); }
 @media (max-width: 700px) { .title .landing { place-items: center; } .title__sub { margin-bottom: 16px; } }
+/* keys typed in the clear by the browser would be autofilled with the login: shown as dots without being password fields */
+input.secret { -webkit-text-security: disc; text-security: disc; font-family: monospace; }
+.keyrow { display: flex; gap: 8px; align-items: center; margin: 6px 0 10px; }
+.keyrow input { flex: 1; min-width: 0; }

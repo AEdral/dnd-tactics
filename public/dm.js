@@ -109,7 +109,7 @@
 	}
 	function dialog (title, body, okText, onOk) {
 		const box = h("div", {class: "dlg", on: {click: e => { if (e.target === box) box.remove(); }}},
-			h("form", {class: "dlg__box", on: {submit: async e => { e.preventDefault(); const r = await onOk(); if (r !== false) box.remove(); }}},
+			h("form", {class: "dlg__box", novalidate: true, autocomplete: "off", on: {submit: async e => { e.preventDefault(); const r = await onOk(); if (r !== false) box.remove(); }}},
 				h("h3", null, title), body,
 				h("div", {class: "tile__actions"}, h("button", {class: "bigbtn", type: "submit"}, okText), h("button", {class: "bigbtn bigbtn--ghost", type: "button", on: {click: () => box.remove()}}, "Cancel"))));
 		$("#dlg").append(box); box.querySelector("input")?.focus();
@@ -183,20 +183,34 @@
 		const c = await fetch("/api/settings/online").then(r => r.json());
 		const srv = h("input", {value: c.server || "", placeholder: "https://dnd-tactics-sessions.<your-name>.workers.dev"});
 		const page = h("input", {value: c.playPage || "", placeholder: "https://<you>.github.io/dnd-tactics/play/"});
-		const key = h("input", {value: c.createKey || "", placeholder: "only if your server has a CREATE_KEY", type: "password", autocomplete: "off"});
+		// not a password field: the browser would fill it with the DM's saved login (and the e-mail with the user name)
+		const key = h("input", {value: c.createKey || "", placeholder: "only if your server has a CREATE_KEY", type: "text", class: "secret", autocomplete: "off", spellcheck: "false", "data-lpignore": "true", "data-1p-ignore": "true"});
 		const res = h("div", {class: "note"});
 		const accBox = h("div"); const ownBox = h("div");
 		let timer = null; let closed = false;
 		const stop = () => { closed = true; clearTimeout(timer); };
 		// 1. someone's server
 		const me = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
-		const em = h("input", {type: "email", placeholder: "Your e-mail (the owner sees it)", value: me.email || ""});
+		const em = h("input", {type: "text", inputmode: "email", autocomplete: "off", placeholder: "Your e-mail (the owner sees it)", value: me.email || ""});
 		const nt = h("input", {placeholder: "A line for the owner (optional)"});
 		// which server to ask: the ones this copy knows (servers.json, the first by default) or another address
 		const other = h("input", {placeholder: "https://… (the address its owner gave you)"});
 		const pick = h("select");
 		const otherBox = h("label", {class: "field", style: {display: "none"}}, "Server address", other);
 		pick.onchange = () => { otherBox.style.display = pick.value === "" ? "" : "none"; if (pick.value === "") other.focus(); };
+		// the owner of the server: its CREATE_KEY, saved at once and checked
+		function ownKeyBox (st) {
+			const k = h("input", {type: "text", class: "secret", autocomplete: "off", spellcheck: "false", "data-lpignore": "true", "data-1p-ignore": "true", placeholder: "CREATE_KEY of the server"});
+			return h("div", {class: "keyrow"}, k, h("button", {class: "bigbtn bigbtn--sm", type: "button", on: {click: async () => {
+				if (!k.value.trim()) { k.focus(); toast("Paste the CREATE_KEY"); return; }
+				const cur = await fetch("/api/settings/online").then(r => r.json());
+				await fetch("/api/settings/online", {method: "PUT", body: JSON.stringify({...cur, server: st.server, createKey: k.value.trim()})});
+				key.value = k.value.trim(); srv.value = st.server;
+				const s2 = await fetch("/api/online/access").then(r => r.json()).catch(() => ({}));
+				toast(s2.status === "connected" ? `Key saved: you can open online games on ${st.serverName}` : "That key does not open games on this server");
+				drawAccess();
+			}}}, "Use this key"));
+		}
 		async function drawAccess () {
 			if (closed) return;
 			const st = await fetch("/api/online/access").then(r => r.json()).catch(() => ({status: "none", servers: []}));
@@ -236,7 +250,8 @@
 				fill(accBox,
 				st.status === "denied" ? h("p", {class: "warn"}, `${st.serverName} refused the last request.`) : null,
 				st.status === "needkey" || st.status === "badkey" ? h("p", {class: "warn"}, st.status === "badkey" ? `The key of this app does not open games on ${st.serverName} (revoked, or a wrong Create key). ` : `This app has the address of ${st.serverName} but no key to open games there. `,
-					"If it is your own server, put its CREATE_KEY under Advanced, Create key; otherwise ask for access here.") : null,
+					"If it is your own server, paste its CREATE_KEY here; otherwise ask for access below.") : null,
+				st.status === "needkey" || st.status === "badkey" ? ownKeyBox(st) : null,
 				st.status === "unreachable" ? h("p", {class: "warn"}, `${st.serverName} does not answer right now (internet connection?).`) : null,
 				...askForm());
 			}

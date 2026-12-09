@@ -1,5 +1,5 @@
 /* The title screen's living backdrop: one of four scenes, chosen at random at every visit.
- *   brazier  — darkness, a brazier's glow from below, embers and golden dust rising
+ *   brazier  — a brazier burning in the dark: flames, smoke and sparks are particles of the spells' engine (fx.js)
  *   forest   — a forest at night: layers of trunks, mist, fireflies
  *   desert   — dunes under a dusk sky, a huge moon, sand blowing in the wind
  *   underdark— a cavern: stalactites, glowing mushrooms, drifting spores
@@ -7,6 +7,7 @@
 (function () {
 	"use strict";
 	const R = (a = 0, b = 1) => a + Math.random() * (b - a);
+	const pick = a => a[Math.floor(Math.random() * a.length)];
 	const glow = new Map();
 	function dot (color) {
 		if (glow.has(color)) return glow.get(color);
@@ -21,36 +22,74 @@
 		brazier: {
 			name: "The brazier",
 			init (w, h) {
-				return {parts: Array.from({length: 140}, () => this.ember(w, h, true))};
+				// two braziers framing the menu on a wide screen, one low in the middle on a narrow one
+				const wide = w > 820;
+				const bw = wide ? Math.min(w * .12, 170) : Math.min(w * .26, 110);
+				const geo = wide ? [{bx: w * .15, by: h * .74, bw}, {bx: w * .85, by: h * .74, bw}] : [{bx: w / 2, by: h * .975, bw}];
+				// the fire, the smoke and the sparks are particles of the spells' engine (fx.js); without it, a still glow
+				const fx = window.DTFx && DTFx.pool ? DTFx.pool(3000) : null;
+				const st = {geo, fx, acc: geo.map(() => 0), dust: Array.from({length: 70}, () => ({x: R(0, w), y: R(0, h), vy: R(-10, -3), ph: R(0, 6), s: R(.6, 1.6)}))};
+				if (fx) for (let k = 0; k < 75; k++) this.emit(st, performance.now() - (75 - k) * 33, 1 / 30);   // already burning
+				return st;
 			},
-			ember (w, h, any) { return {x: any ? R(w * .15, w * .85) : w / 2 + R(-1, 1) * Math.min(w * .09, 110), y: any ? R(0, h) : h * .9, vx: R(-12, 12), vy: R(-70, -25), s: R(1.2, 3.2), life: R(.6, 1), hue: Math.random() < .25 ? "#ffd27a" : Math.random() < .5 ? "#ff8a2a" : "#ffb347", ph: R(0, 6)}; },
+			/** one slice of fire per brazier: tongues of flame converging upwards, a hot core, smoke at the tip, sparks */
+			emit (s, now, dt) {
+				const P = o => s.fx.add(o);
+				s.geo.forEach(({bx, by, bw}, n) => {
+					const gust = (Math.sin(now / 900 + n * 2) * 7 + Math.sin(now / 340 + n) * 5) * bw / 170;
+					s.acc[n] += dt * 105;
+					while (s.acc[n] >= 1) {
+						s.acc[n] -= 1;
+						const t = now - R(0, dt * 1000);
+						const off = (R() + R() + R() - 1.5) / 1.5;
+						const x = bx + off * bw * .42, y = by - bw * .07 + R(-3, 3);
+						const life = R(700, 1250) * (1 - Math.abs(off) * .4);
+						const up = -R(110, 170) * bw / 170;
+						const toC = -off * bw * R(.3, .5);
+						const lift = -R(150, 260) * bw / 170;
+						// outer tongue: big, dim, red-orange
+						P({x, y, t, vx: toC + gust, vy: up, grav: lift, drag: .3, life: life * .85, size: bw * R(.2, .26), size2: bw * .04, alpha: .34, color: pick(["#ff5a14", "#e8420f", "#ff6f1f"]), fadeIn: .2});
+						// body: orange-gold
+						P({x: x * .75 + bx * .25, y, t, vx: toC * .85 + gust, vy: up * 1.1, grav: lift * 1.1, drag: .35, life: life * .7, size: bw * R(.13, .17), size2: bw * .02, alpha: .3, color: pick(["#ffb347", "#ff9a30", "#ffbf5c"]), fadeIn: .12});
+						// hot core near the coals
+						if (Math.abs(off) < .5) P({x: bx + off * bw * .2, y: y + 2, t, vx: toC * .4 + gust * .4, vy: up * .6, grav: lift * .5, drag: .8, life: life * .3, size: bw * R(.08, .1), size2: bw * .04, alpha: .22, color: pick(["#fff1b8", "#ffe08a"]), fadeIn: .08});
+					}
+					if (Math.random() < dt * 7) P({x: bx + R(-.1, .1) * bw + gust, y: by - bw * R(.85, 1.05), t: now, kind: "smoke", add: false, vx: R(6, 18) + gust, vy: -R(35, 55), drag: .15, life: R(2400, 3800), size: bw * .22, size2: bw * R(.7, .9), alpha: .28, color: "#2b211b", fadeIn: .25});
+					if (Math.random() < dt * 12) P({x: bx + R(-.25, .25) * bw, y: by - bw * R(.2, .6), t: now, vx: R(-35, 35) + gust * 2, vy: -R(90, 190), grav: -R(5, 25), drag: .35, life: R(1800, 3600), size: R(1.6, 2.8), size2: .6, alpha: 1, color: pick(["#ffd27a", "#ffb347", "#fff1b8"]), wob: R(2, 5), wobA: R(6, 16), ph: R(0, 6), fadeIn: .05});
+				});
+			},
 			draw (g, w, h, t, s) {
-				const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, "#07050a"); bg.addColorStop(.6, "#140b06"); bg.addColorStop(1, "#2a1206"); g.fillStyle = bg; g.fillRect(0, 0, w, h);
-				// the fire's glow from below, flickering
-				const f = .85 + Math.sin(t * 7.3) * .05 + Math.sin(t * 13.1) * .04 + Math.sin(t * 2.1) * .06;
-				const r = g.createRadialGradient(w / 2, h * 1.08, 0, w / 2, h * 1.08, h * .95 * f);
-				r.addColorStop(0, "rgba(255,150,50,.55)"); r.addColorStop(.35, "rgba(200,80,20,.22)"); r.addColorStop(1, "rgba(80,20,0,0)");
-				g.fillStyle = r; g.fillRect(0, 0, w, h);
-				// the brazier: an iron bowl and its flames
-				const bx = w / 2, by = h * .97, bw = Math.min(w * .22, 260);
+				const now = t * 1000;
+				const f = .9 + Math.sin(t * 7.3) * .04 + Math.sin(t * 13.1) * .03 + Math.sin(t * 2.1) * .05 + R(-.02, .02);
+				const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, "#060408"); bg.addColorStop(.65, "#110906"); bg.addColorStop(1, "#1a0b05"); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+				// the fires' light on the room, flickering
 				g.globalCompositeOperation = "lighter";
-				for (let i = 0; i < 26; i++) {
-					const q = i / 26; const x = bx + (q - .5) * bw * .8; const fl = (Math.sin(t * 6 + i * 1.7) * .5 + .5) * (Math.sin(t * 3.1 + i) * .3 + .7);
-					const hh = bw * (.35 + .55 * Math.sin(q * Math.PI)) * fl;
-					const fg = g.createLinearGradient(0, by - hh, 0, by); fg.addColorStop(0, "rgba(255,120,30,0)"); fg.addColorStop(.5, "rgba(255,140,40,.25)"); fg.addColorStop(1, "rgba(255,220,140,.5)");
-					g.fillStyle = fg; g.beginPath(); g.ellipse(x, by - hh / 2, bw * .05, hh / 2, Math.sin(t * 2 + i) * .1, 0, 7); g.fill();
+				for (const {bx, by, bw} of s.geo) {
+					const r = g.createRadialGradient(bx, by - bw * .5, 0, bx, by - bw * .5, Math.max(w, h) * .5 * f);
+					r.addColorStop(0, "rgba(255,130,45,.3)"); r.addColorStop(.3, "rgba(190,75,20,.12)"); r.addColorStop(1, "rgba(60,15,0,0)");
+					g.fillStyle = r; g.fillRect(0, 0, w, h);
 				}
-				g.globalCompositeOperation = "source-over";
-				g.fillStyle = "#0b0605"; g.beginPath(); g.moveTo(bx - bw / 2, by - bw * .04); g.quadraticCurveTo(bx, by + bw * .3, bx + bw / 2, by - bw * .04); g.closePath(); g.fill();
-				g.fillRect(bx - bw * .06, by, bw * .12, h - by);
-				g.globalCompositeOperation = "lighter";
-				for (const p of s.parts) {
-					p.x += (p.vx + Math.sin(t * 1.3 + p.ph) * 14) * s.dt; p.y += p.vy * s.dt; p.life -= s.dt * .12;
-					if (p.y < -20 || p.life <= 0) Object.assign(p, this.ember(w, h));
-					const a = Math.max(0, Math.min(1, p.life)) * (.6 + .4 * Math.sin(t * 9 + p.ph));
-					g.globalAlpha = a; const z = p.s * 6; g.drawImage(dot(p.hue), p.x - z / 2, p.y - z / 2, z, z);
-				}
+				// golden dust in the light
+				for (const d of s.dust) { d.y += d.vy * s.dt; d.x += Math.sin(t * .4 + d.ph) * .15; if (d.y < -5) { d.y = h + 5; d.x = R(0, w); } const near = Math.max(0, ...s.geo.map(b => 1 - Math.hypot(d.x - b.bx, d.y - b.by) / (Math.max(w, h) * .5))); g.globalAlpha = .12 + .5 * near; g.drawImage(dot("#ffcf8a"), d.x - d.s * 2, d.y - d.s * 2, d.s * 4, d.s * 4); }
 				g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
+				// the stands: three iron legs to the floor
+				g.strokeStyle = "#0c0705"; g.lineCap = "round";
+				for (const {bx, by, bw} of s.geo) for (const [dx, wd] of [[-.36, .05], [.36, .05], [0, .06]]) { g.lineWidth = bw * wd; g.beginPath(); g.moveTo(bx + dx * bw * .55, by + bw * .1); g.quadraticCurveTo(bx + dx * bw * 1.25, by + bw * .5, bx + dx * bw * 1.05, h + 10); g.stroke(); }
+				if (s.fx) { this.emit(s, now, s.dt || 1 / 60); s.fx.draw(g, now, p => p.kind === "smoke"); }
+				for (const {bx, by, bw} of s.geo) {
+					const cg = g.createRadialGradient(bx, by - bw * .05, 0, bx, by - bw * .05, bw * .5); cg.addColorStop(0, "rgba(255,200,110,.85)"); cg.addColorStop(.4, "rgba(255,110,30,.4)"); cg.addColorStop(1, "rgba(255,60,0,0)");
+					g.globalCompositeOperation = "lighter"; g.fillStyle = cg; g.beginPath(); g.ellipse(bx, by - bw * .05, bw * .5, bw * .16, 0, 0, 7); g.fill(); g.globalCompositeOperation = "source-over";
+				}
+				if (s.fx) s.fx.draw(g, now, p => p.kind !== "smoke");
+				// the bowls, in front of the flames' roots, their rims lit by the fire
+				for (const {bx, by, bw} of s.geo) {
+					g.beginPath(); g.moveTo(bx - bw * .56, by - bw * .05); g.bezierCurveTo(bx - bw * .52, by + bw * .3, bx + bw * .52, by + bw * .3, bx + bw * .56, by - bw * .05); g.closePath();
+					const bf = g.createLinearGradient(0, by - bw * .05, 0, by + bw * .25); bf.addColorStop(0, "#3a2416"); bf.addColorStop(.35, "#1a0f0a"); bf.addColorStop(1, "#070403"); g.fillStyle = bf; g.fill();
+					g.strokeStyle = `rgba(255,${150 + 40 * f | 0},70,${.55 * f})`; g.lineWidth = Math.max(2, bw * .025);
+					g.beginPath(); g.ellipse(bx, by - bw * .05, bw * .56, bw * .06, 0, Math.PI * .02, Math.PI * .98); g.stroke();
+					g.fillStyle = "rgba(255,170,90,.3)"; for (let i = -3; i <= 3; i++) { g.beginPath(); g.arc(bx + i * bw * .13, by + bw * .08 - Math.abs(i) * bw * .025, bw * .012, 0, 7); g.fill(); }
+					if (!s.fx) { g.globalCompositeOperation = "lighter"; g.globalAlpha = .6; g.drawImage(dot("#ff9a30"), bx - bw * .3, by - bw * .7, bw * .6, bw * .7); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; }
+				}
 			},
 		},
 		forest: {
