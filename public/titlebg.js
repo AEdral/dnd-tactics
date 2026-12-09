@@ -64,32 +64,36 @@
 			yAt (rg, x, w) { const L = rg.L; const f = Math.max(0, Math.min(1, x / w)) * (L.length - 1); const i = Math.min(L.length - 2, Math.floor(f)); const q = f - i; return rg.top + (1 - Math.max(0, Math.min(1.1, L[i] * (1 - q) + L[i + 1] * q))) * (rg.base - rg.top); },
 			/** each column lit by the moon (from the right) by its slope; snow above an uneven snowline; rock below; gullies */
 			paintMountains (g, w, h, ranges) {
-				const looks = [{snow: [176, 190, 220], rock: [44, 58, 92], body: [24, 34, 58], haze: .45}, {snow: [196, 208, 234], rock: [30, 42, 70], body: [16, 25, 44], haze: .22}, {snow: [222, 230, 248], rock: [20, 29, 50], body: [10, 16, 30], haze: 0}];
+				const looks = [{snow: "#aebad6", rock: "#2c3a5c", body: "#18223a", haze: .45}, {snow: "#c2cde6", rock: "#1e2a46", body: "#10192c", haze: .22}, {snow: "#dde5f6", rock: "#141d32", body: "#0a1120", haze: 0}];
 				ranges.forEach((rg, k) => {
-					const L = looks[k];
-					g.save(); g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w + 2; x += 2) g.lineTo(x, this.yAt(rg, x, w)); g.lineTo(w, h); g.closePath(); g.clip();
-					const sl = seeded(99 + k, () => Array.from({length: 40}, () => R(-1, 1)));
-					const snowline = x => { const u = x / w * 39; const i = Math.floor(u), q = u - i; return (sl[i] * (1 - q) + sl[Math.min(39, i + 1)] * q); };
-					for (let x = 0; x <= w; x += 1) {
-						const y = this.yAt(rg, x, w); const d = Math.max(10, w * .012);
-						const slope = (this.yAt(rg, x + d, w) - this.yAt(rg, x - d, w)) / (2 * d);
-						const fine = (this.yAt(rg, x + 2, w) - this.yAt(rg, x - 2, w)) / 4;
-						const lit = Math.max(.32, Math.min(1.08, .68 + slope * .55 + fine * .25));
-						const snowH = (rg.base - rg.top) * (.22 + .1 * snowline(x)) + (rg.base - y) * .12;
-						const sc = L.snow.map(v => Math.min(255, Math.round(v * lit))), rc = L.rock.map(v => Math.round(v * (.75 + lit * .35)));
-						const gr = g.createLinearGradient(0, y - 2, 0, y + snowH * 1.6);
-						gr.addColorStop(0, `rgb(${sc})`); gr.addColorStop(.55, `rgb(${sc.map((v, i) => Math.round(v * .8 + rc[i] * .2))})`); gr.addColorStop(1, `rgb(${rc})`);
-						g.fillStyle = gr; g.fillRect(x, y - 3, 1.2, snowH * 1.6 + 4);
-						const bg = g.createLinearGradient(0, y + snowH * 1.6, 0, rg.base + h * .05); bg.addColorStop(0, `rgb(${rc})`); bg.addColorStop(1, `rgb(${L.body})`);
-						g.fillStyle = bg; g.fillRect(x, y + snowH * 1.6, 1.2, h);
+					const L = looks[k]; const span = rg.base - rg.top;
+					const ys = new Float32Array(w + 1); for (let x = 0; x <= w; x++) ys[x] = this.yAt(rg, x, w);
+					const sl = seeded(99 + k, () => Array.from({length: 41}, () => R(-1, 1)));
+					const snowH = x => { const u = x / w * 40; const i = Math.min(39, Math.floor(u)), q = u - i; return span * (.2 + .09 * (sl[i] * (1 - q) + sl[i + 1] * q)) + (rg.base - ys[x]) * .12; };
+					const ridge = (cont = false) => { cont ? g.lineTo(0, ys[0]) : g.moveTo(0, ys[0]); for (let x = 2; x <= w; x += 2) g.lineTo(x, ys[x]); };
+					g.save(); g.beginPath(); g.moveTo(0, h); ridge(true); g.lineTo(w, h); g.closePath(); g.clip();
+					// rock, darker towards the foot
+					const body = g.createLinearGradient(0, rg.top, 0, rg.base + h * .05); body.addColorStop(0, L.rock); body.addColorStop(1, L.body); g.fillStyle = body; g.fillRect(0, rg.top - 2, w, h);
+					// snow above an uneven snowline, with a softer band where it thins out
+					for (const [f, a] of [[1.45, .45], [1, 1]]) {
+						g.beginPath(); ridge(); for (let x = w; x >= 0; x -= 4) g.lineTo(x, ys[x] + snowH(x) * f); g.closePath();
+						g.globalAlpha = a; g.fillStyle = L.snow; g.fill();
+					}
+					g.globalAlpha = 1;
+					// light: each strip by its slope (the moon is on the right), shadow or a touch of light
+					const d = Math.max(10, Math.round(w * .012));
+					for (let x = 0; x < w; x += 2) {
+						const slope = (ys[Math.min(w, x + d)] - ys[Math.max(0, x - d)]) / (2 * d);
+						const lit = .68 + slope * .55;
+						if (lit < .98) { g.fillStyle = `rgba(8,14,32,${Math.min(.62, (1 - lit) * .9).toFixed(3)})`; g.fillRect(x, ys[x] - 2, 2, h); }
+						else if (lit > 1.02) { g.fillStyle = `rgba(255,255,255,${Math.min(.12, (lit - 1) * .3).toFixed(3)})`; g.fillRect(x, ys[x] - 2, 2, snowH(x) * 1.4); }
 					}
 					// gullies: thin darker streaks running down from the ridge, and a few bright snow ribs
-					seeded(500 + k, () => { for (let i = 0; i < w / 9; i++) { const x = R(0, w); const y = this.yAt(rg, x, w); const len = R(.1, .35) * (rg.base - rg.top); const lean = R(-.15, .15) * len; g.strokeStyle = rng() < .6 ? "rgba(10,18,36,.22)" : "rgba(255,255,255,.12)"; g.lineWidth = R(.6, 1.6); g.beginPath(); g.moveTo(x, y + 2); g.quadraticCurveTo(x + lean * .3 + R(-3, 3), y + len * .5, x + lean, y + len); g.stroke(); } });
-					// distance: the far ranges fade into the blue night
-					if (L.haze) { const hz = g.createLinearGradient(0, rg.top, 0, rg.base); hz.addColorStop(0, `rgba(20,36,70,${L.haze * .6})`); hz.addColorStop(1, `rgba(20,36,70,${L.haze})`); g.fillStyle = hz; g.fillRect(0, rg.top, w, h); }
+					seeded(500 + k, () => { for (let i = 0; i < w / 9; i++) { const x = Math.floor(R(0, w)); const y = ys[x]; const len = R(.1, .35) * span; const lean = R(-.15, .15) * len; g.strokeStyle = rng() < .6 ? "rgba(10,18,36,.22)" : "rgba(255,255,255,.12)"; g.lineWidth = R(.6, 1.6); g.beginPath(); g.moveTo(x, y + 2); g.quadraticCurveTo(x + lean * .3 + R(-3, 3), y + len * .5, x + lean, y + len); g.stroke(); } });
+					if (L.haze) { const hz = g.createLinearGradient(0, rg.top, 0, rg.base); hz.addColorStop(0, `rgba(20,36,70,${L.haze * .6})`); hz.addColorStop(1, `rgba(20,36,70,${L.haze})`); g.fillStyle = hz; g.fillRect(0, rg.top - 2, w, h); }
 					g.restore();
-					// a thin moonlit rim along the ridge
-					g.strokeStyle = `rgba(235,242,255,${.25 + k * .1})`; g.lineWidth = .8; g.beginPath(); for (let x = 0; x <= w; x += 2) { const y = this.yAt(rg, x, w); x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+					// a thin moonlit rim along the ridge, mist at the foot
+					g.strokeStyle = `rgba(235,242,255,${.25 + k * .1})`; g.lineWidth = .8; g.beginPath(); ridge(); g.stroke();
 					const mg = g.createLinearGradient(0, rg.base - h * .1, 0, rg.base + h * .04); mg.addColorStop(0, "rgba(150,175,225,0)"); mg.addColorStop(.7, "rgba(150,175,225,.14)"); mg.addColorStop(1, "rgba(150,175,225,0)");
 					g.fillStyle = mg; g.fillRect(0, rg.base - h * .1, w, h * .14);
 				});
@@ -187,7 +191,7 @@
 						cx += cw;
 					}
 					// rough surface: light grains and dark pits
-					for (let i = 0; i < wd * ht / 60; i++) { const gx = x + R(-.5, .5) * wd, gy = base - R(0, 1) * ht; g.fillStyle = rng() < .5 ? `rgba(160,130,120,${R(.04, .1)})` : `rgba(0,0,0,${R(.15, .3)})`; g.fillRect(gx, gy, R(1, 2.5), R(1, 2.5)); }
+					for (let i = 0; i < wd * ht / 260; i++) { const gx = x + R(-.5, .5) * wd, gy = base - R(0, 1) * ht; g.fillStyle = rng() < .5 ? `rgba(160,130,120,${R(.04, .1)})` : `rgba(0,0,0,${R(.15, .3)})`; g.fillRect(gx, gy, R(1.5, 3.5), R(1.5, 3.5)); }
 					// ledges: a few horizontal breaks catching a little light
 					for (let i = 0; i < 6; i++) { const ly = base - ht * R(.1, .8); g.strokeStyle = `rgba(255,120,60,${R(.05, .12) * light})`; g.lineWidth = 1; g.beginPath(); g.moveTo(x - wd / 2, ly); g.quadraticCurveTo(x, ly + R(-6, 6), x + wd / 2, ly + R(-4, 4)); g.stroke(); }
 					// the lava's light climbing from the foot
