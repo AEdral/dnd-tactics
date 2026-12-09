@@ -308,10 +308,10 @@ and any error.
 
 ## Logging in: Dungeon Master or player
 
-The start page is a title screen (a living scene: the frozen peaks, the Astral Sea, the Nine Hells, the deep forest,
-the endless dunes, the Underdark)
+The start page is a title screen (a living scene: the frozen peaks, the Nine Hells, the deep forest, the endless dunes,
+the Underdark)
 with the DM's login only: players never need an account, they come with a link. **Background** at the bottom changes the
-scene (one of the six, or Off). The first visit draws one at random, then it stays on every page and every visit
+scene (one of the five, or Off). The first visit draws one at random, then it stays on every page and every visit
 until you change it; the choice is remembered in that browser and the same
 backdrop stays, dimmed, behind the DM home and the campaign board.
 - **Dungeon Master** — *Create a DM account* (a user name, an e-mail and a password of at least 6 characters), then *Enter*.
