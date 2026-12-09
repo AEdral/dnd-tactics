@@ -308,9 +308,10 @@ and any error.
 
 ## Logging in: Dungeon Master or player
 
-The start page is a title screen (a living scene: the brazier, the deep forest, the endless dunes, the Underdark)
+The start page is a title screen (a living scene: the frozen peaks, the Astral Sea, the Nine Hells, the deep forest,
+the endless dunes, the Underdark)
 with the DM's login only: players never need an account, they come with a link. **Background** at the bottom changes the
-scene (one of the four, or Off). The first visit draws one at random, then it stays on every page and every visit
+scene (one of the six, or Off). The first visit draws one at random, then it stays on every page and every visit
 until you change it; the choice is remembered in that browser and the same
 backdrop stays, dimmed, behind the DM home and the campaign board.
 - **Dungeon Master** — *Create a DM account* (a user name, an e-mail and a password of at least 6 characters), then *Enter*.
@@ -320,6 +321,11 @@ backdrop stays, dimmed, behind the DM home and the campaign board.
   don't see them); the examples are shared by every DM; characters are shared by everybody. Only a DM can change maps and
   campaigns, start games and delete characters. *Change password* (it logs out your other devices) and *Log out* are in the
   menu at the top right. To stop new sign-ups once your account exists, start the server with `DM_SIGNUP=off`.
+  The **Characters** list of the DM home has a search box, filters (class, level range, *Ready-made* or *Yours*) and
+  sorting (name, level, class, recently changed), remembered in the browser; *+ Ready-made hero* makes a hero of any
+  class and level. The **map editor** (*Maps*): your maps with their pictures on the left, *+ New* to start from a
+  generated cave, crypt or forest, an empty room or a scenario; the map's name, look, light and size in the header; the
+  tools (Terrain, Pictures, Move, Party start) float over the board, and the palette of the tool is on the right.
   Coming from v0.12–0.14: the old DM password still works, with the user name `dm`.
 - **Join a campaign** — players open the link of a campaign (`http://<dm-computer>:3000/join/<id>/<key>`, *Copy* on the
   DM home, *Player link* on the board and *Copy player link* in the game; it uses the computer's network address when the DM

@@ -19,6 +19,81 @@
 		render();
 	}
 
+
+	/* ---- the characters: filters (search, class, level, ready-made or yours) and sorting, remembered in this browser ---- */
+	const CF_KEY = "dndt:charFilter";
+	let cf = (() => { try { return {q: "", cls: "", lv: "", origin: "", sort: "name", ...JSON.parse(localStorage.getItem(CF_KEY) || "{}")}; } catch (e) { return {q: "", cls: "", lv: "", origin: "", sort: "name"}; } })();
+	const saveCf = () => { try { localStorage.setItem(CF_KEY, JSON.stringify(cf)); } catch (e) { /* private mode */ } };
+	const levelOf = c => (c.classes || []).reduce((n, x) => n + (Number(x.level) || 0), 0);
+	const classesOf = c => (c.classes || []).map(x => x.name).filter(Boolean);
+	const mainClass = c => ([...(c.classes || [])].sort((a, b) => (b.level || 0) - (a.level || 0))[0] || {}).name || "";
+	// ready-made: the heroes that come with the game (examples, templates) and the ones made from a class and a level
+	const readyMade = c => c.origin === "ready-made" || /^(tpl-pc-|ex-pc-|pc-[a-z]+-\d+-)/.test(c.id || "");
+	function charsSection () {
+		const grid = h("div", {class: "grid grid--sm"});
+		const count = h("span", {class: "cf__count"});
+		const allCls = [...new Set(chars.flatMap(classesOf))].sort();
+		const sel = (key, opts) => h("select", {class: "cf__sel", on: {change: e => { cf[key] = e.target.value; saveCf(); draw(); }}},
+			opts.map(([v, t]) => h("option", {value: v, selected: cf[key] === v}, t)));
+		const chip = (v, t) => h("button", {type: "button", class: `cf__chip ${cf.origin === v ? "on" : ""}`, on: {click: e => { cf.origin = v; saveCf(); e.target.parentNode.querySelectorAll(".cf__chip").forEach(b => b.classList.toggle("on", b === e.target)); draw(); }}}, t);
+		const tile = c => {
+			const lv = levelOf(c); const rm = readyMade(c);
+			return h("div", {class: "tile chartile"},
+				h("div", {class: "chartile__top"}, av(c), h("div", {class: "chartile__txt"}, h("b", null, c.name || "Unnamed"),
+					h("span", {class: "tile__sub"}, (c.classes || []).map(x => `${x.name}${x.subclass?.shortName ? ` (${x.subclass.shortName})` : ""} ${x.level}`).join(" / ") || "no class yet"),
+					h("span", {class: "chartile__tags"}, lv ? h("span", {class: "lvtag"}, `Level ${lv}`) : null, h("span", {class: `otag ${rm ? "otag--rm" : ""}`}, rm ? "Ready-made" : "Yours"),
+						[c.subrace?.name, c.race?.name].filter(Boolean).length ? h("span", {class: "tile__sub"}, [c.subrace?.name, c.race?.name].filter(Boolean).join(" ")) : null))),
+				h("div", {class: "tile__actions"},
+					h("a", {class: "bigbtn bigbtn--sm bigbtn--ghost", href: `/characters.html?edit=${encodeURIComponent(c.id)}&back=/dm.html`}, "Edit"),
+					h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", title: "Top-down token for the battle map", on: {click: () => tokenFor(c)}}, c.token ? "Token ✓" : "Token…"),
+					h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", title: "Delete", on: {click: async () => { if (!confirm(`Delete ${c.name}?`)) return; await api.del("characters", c.id); load(); }}}, "✕")));
+		};
+		function draw () {
+			const q = cf.q.trim().toLowerCase();
+			const [lo, hi] = cf.lv ? cf.lv.split("-").map(Number) : [0, 99];
+			let list = chars.filter(c => (!q || `${c.name} ${classesOf(c).join(" ")} ${c.race?.name || ""}`.toLowerCase().includes(q))
+				&& (!cf.cls || classesOf(c).includes(cf.cls)) && levelOf(c) >= lo && levelOf(c) <= hi
+				&& (!cf.origin || (cf.origin === "ready" ? readyMade(c) : !readyMade(c))));
+			const by = {name: (a, b) => (a.name || "").localeCompare(b.name || ""), lvDesc: (a, b) => levelOf(b) - levelOf(a) || (a.name || "").localeCompare(b.name || ""),
+				lvAsc: (a, b) => levelOf(a) - levelOf(b) || (a.name || "").localeCompare(b.name || ""), cls: (a, b) => mainClass(a).localeCompare(mainClass(b)) || levelOf(b) - levelOf(a),
+				recent: (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)}[cf.sort] || (() => 0);
+			list = list.sort(by);
+			count.textContent = list.length === chars.length ? `${chars.length} characters` : `${list.length} of ${chars.length}`;
+			fill(grid, list.map(tile),
+				!chars.length ? h("div", {class: "tile tile--new", on: {click: () => { location.href = "/characters.html?new=1&back=/dm.html"; }}}, h("b", null, "+"), "Create the first character") : null,
+				chars.length && !list.length ? h("div", {class: "cf__none"}, "No character matches these filters. ", h("button", {class: "linkbtn", type: "button", on: {click: () => { cf = {q: "", cls: "", lv: "", origin: "", sort: cf.sort}; saveCf(); const ns = charsSection(); document.getElementById("characters").replaceWith(ns); }}}, "Show all")) : null);
+		}
+		const search = h("input", {class: "cf__q", type: "search", placeholder: "Search name, class, race", value: cf.q, on: {input: e => { cf.q = e.target.value; saveCf(); draw(); }}});
+		const bar = chars.length ? h("div", {class: "cf"},
+			search,
+			sel("cls", [["", "All classes"], ...allCls.map(c => [c, c])]),
+			sel("lv", [["", "Any level"], ["1-4", "Levels 1-4"], ["5-10", "Levels 5-10"], ["11-16", "Levels 11-16"], ["17-20", "Levels 17-20"]]),
+			h("div", {class: "cf__chips"}, chip("", "All"), chip("ready", "Ready-made"), chip("mine", "Yours")),
+			sel("sort", [["name", "Name A-Z"], ["lvDesc", "Level: high first"], ["lvAsc", "Level: low first"], ["cls", "Class"], ["recent", "Recently changed"]]),
+			count) : null;
+		draw();
+		return h("section", {class: "sect", id: "characters"},
+			h("div", {class: "sect__head"}, h("div", null, h("h2", null, "Characters"), h("p", null, "Made with the 5etools Characters builder, each with its top-down token.")),
+				h("button", {class: "bigbtn bigbtn--sm", on: {click: readyHero}}, "+ Ready-made hero"),
+				h("a", {class: "bigbtn bigbtn--sm bigbtn--ghost", style: {marginLeft: 0}, href: "/characters.html?new=1&back=/dm.html"}, "+ Create"),
+				h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", style: {marginLeft: 0}, on: {click: importChar}}, "Import .json")),
+			bar, grid);
+	}
+
+	/** a ready-made hero of any class and level, straight into the Characters library */
+	let pregens = null;
+	async function readyHero () {
+		pregens = pregens || await fetch("/api/pregens").then(r => r.json()).catch(() => []);
+		const lv = h("select", null, Array.from({length: 20}, (_, k) => h("option", {value: k + 1}, `Level ${k + 1}`)));
+		dialog("Ready-made hero", [h("p", {class: "note", style: {margin: "0 0 8px"}}, "Every class at any level, ready to play: choices, spells and equipment filled in."),
+			h("label", {class: "field"}, "Level", lv),
+			h("div", {class: "pgrid"}, pregens.map(p => h("button", {type: "button", class: "pgcard", title: p.notes, on: {click: async e => {
+				e.currentTarget.disabled = true;
+				const r = await fetch("/api/pregens", {method: "POST", body: JSON.stringify({key: p.key, level: Number(lv.value) || 1})}).then(x => x.json()).catch(() => null);
+				if (!r?.id) { toast("Could not make the hero"); return; }
+				toast(`${r.name} (${p.cls} ${lv.value}) is in your characters`); $("#dlg").replaceChildren(); load();
+			}}}, h("b", null, p.cls), h("small", null, `${p.name} · ${p.race}`), h("small", null, p.sub))))], "Close", () => true);
+	}
 	function render () {
 		fill($("#main"),
 			h("div", {class: "landing__head", style: {textAlign: "left", marginBottom: "0"}},
@@ -67,18 +142,7 @@
 							h("a", {class: "bigbtn bigbtn--sm bigbtn--ghost", href: `/dungeons.html?dungeon=${encodeURIComponent(d.id)}`}, "Look inside")));
 				}))) : null,
 
-			h("section", {class: "sect", id: "characters"},
-				h("div", {class: "sect__head"}, h("div", null, h("h2", null, "Characters"), h("p", null, "Made with the 5etools Characters builder, each with its top-down token.")),
-					h("a", {class: "bigbtn bigbtn--sm", href: "/characters.html?new=1&back=/dm.html"}, "+ Create"),
-					h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", style: {marginLeft: 0}, on: {click: importChar}}, "Import .json")),
-				h("div", {class: "grid grid--sm"},
-					chars.map(c => h("div", {class: "tile"},
-						h("div", {class: "chartile__top"}, av(c), h("div", {class: "chartile__txt"}, h("b", null, c.name || "Unnamed"), h("span", {class: "tile__sub"}, (c.classes || []).map(x => `${x.name} ${x.level}`).join(" / ") || "no class yet"))),
-						h("div", {class: "tile__actions"},
-							h("a", {class: "bigbtn bigbtn--sm bigbtn--ghost", href: `/characters.html?edit=${encodeURIComponent(c.id)}&back=/dm.html`}, "Edit"),
-							h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", title: "Top-down token for the battle map", on: {click: () => tokenFor(c)}}, c.token ? "Token ✓" : "Token…"),
-							h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", title: "Delete", on: {click: async () => { if (!confirm(`Delete ${c.name}?`)) return; await api.del("characters", c.id); load(); }}}, "✕")))),
-					!chars.length ? h("div", {class: "tile tile--new", on: {click: () => { location.href = "/characters.html?new=1&back=/dm.html"; }}}, h("b", null, "+"), "Create the first character") : null)),
+			charsSection(),
 
 			h("section", {class: "sect", id: "maps"},
 				h("div", {class: "sect__head"}, h("div", null, h("h2", null, "Maps"), h("p", null, "Battle maps drawn square by square, used by the fights of the campaigns.")),

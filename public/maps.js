@@ -14,22 +14,55 @@
 
 	/* ---------------- library list ---------------- */
 
+	let showNew = false; const thumbs = new Map();
+	/** a small picture of a map (drawn once per version) */
+	function thumbOf (m) {
+		const key = `${m.id}|${m.updatedAt || 0}`;
+		if (thumbs.has(key)) { const src = thumbs.get(key); const cc = h("canvas", {class: "mcard__img", width: src.width, height: src.height}); cc.getContext("2d").drawImage(src, 0, 0); return cc; }
+		const c = h("canvas", {class: "mcard__img", width: 220, height: 124});
+		(async () => {
+			const layer = DTMap.build(m, {theme: m.theme, propImgs: await DTMap.loadProps(m), grid: false});
+			const g = c.getContext("2d"); g.fillStyle = "#0b0907"; g.fillRect(0, 0, c.width, c.height);
+			const s = Math.min(c.width / m.w, c.height / m.h); g.drawImage(layer, (c.width - m.w * s) / 2, (c.height - m.h * s) / 2, m.w * s, m.h * s);
+			thumbs.set(key, c);
+			document.querySelectorAll(`[data-thumb="${CSS.escape(key)}"]`).forEach(el => { const cc = c.cloneNode(true); cc.getContext("2d").drawImage(c, 0, 0); el.replaceChildren(cc); });
+		})();
+		return c;
+	}
 	async function refreshList () {
 		maps = await api.list("maps");
 		const tpls = await fetch("/api/scenarios").then(r => r.json()).catch(() => []);
-		const newForm = h("div", {class: "card"},
-			h("h3", null, "New map"),
-			h("label", null, "Name", h("input", {id: "nmName", value: "New map"})),
-			h("div", {class: "row2"}, h("label", null, "Width", h("input", {id: "nmW", type: "number", min: 8, max: 80, value: 30})), h("label", null, "Height", h("input", {id: "nmH", type: "number", min: 8, max: 80, value: 20}))),
-			h("label", null, "Start from", h("select", {id: "nmFrom"}, Object.entries(DTMapGen.KINDS).map(([k, n]) => h("option", {value: `gen:${k}`}, n)), h("option", {value: ""}, "Empty room"), h("option", {value: "outdoor"}, "Empty field (outdoor)"), tpls.map(t => h("option", {value: `tpl:${t.id}`}, `Template: ${t.name}`)))),
-			h("p", {class: "small muted", style: "margin:2px 0 6px"}, "A generated map is ready to use: the heroes start on the left. Create it, then paint over it, or create again for another one."),
-			h("button", {class: "btn btn--primary", on: {click: newMap}}, "Create"));
-		fill($("#list"), newForm,
-			h("h3", {style: "margin-top:14px"}, "Saved maps"),
-			maps.length ? maps.map(m => h("div", {class: `lrow ${map?.id === m.id ? "lrow--on" : ""}`},
-				h("div", {class: "lrow__main", on: {click: () => open(m)}}, h("b", null, m.name || "Untitled"), h("div", {class: "small muted"}, `${m.w}×${m.h} · ${m.theme === "crypt" ? "dungeon" : "outdoor"} · ${m.light === "dark" ? "dark" : "lit"}`)),
-				h("button", {class: "btn btn--sm", title: "Duplicate", on: {click: () => dup(m)}}, "⎘"),
-				h("button", {class: "btn btn--sm", title: "Delete", on: {click: () => del(m)}}, "✕"))) : h("p", {class: "muted small"}, "No maps yet."));
+		const kinds = [...Object.entries(DTMapGen.KINDS).map(([k, n]) => [`gen:${k}`, n.replace(/ \(generated\)/, ""), "generated, ready to play"]), ["", "Empty room", "walls all around"], ["outdoor", "Empty field", "open grass"], ...tpls.map(t => [`tpl:${t.id}`, t.name, "a copy of a scenario"])];
+		let from = kinds[0][0];
+		const newForm = h("div", {class: "mnew"},
+			h("div", {class: "mnew__head"}, h("b", null, "New map"), h("button", {class: "iconbtn", title: "Close", on: {click: () => { showNew = false; refreshList(); }}}, "✕")),
+			h("label", {class: "mfield"}, "Name", h("input", {id: "nmName", placeholder: "e.g. The flooded crypt"})),
+			h("div", {class: "mrow2"}, h("label", {class: "mfield"}, "Width", h("input", {id: "nmW", type: "number", min: 8, max: 80, value: 30})), h("label", {class: "mfield"}, "Height", h("input", {id: "nmH", type: "number", min: 8, max: 80, value: 20}))),
+			h("div", {class: "mfield"}, "Start from"),
+			h("div", {class: "mkinds"}, kinds.map(([v, n, sub], i) => h("button", {class: `mkind ${i === 0 ? "on" : ""}`, type: "button", on: {click: e => { from = v; e.currentTarget.parentNode.querySelectorAll(".mkind").forEach(b => b.classList.toggle("on", b === e.currentTarget)); $("#nmFrom").value = v; }}}, h("b", null, n), h("small", null, sub)))),
+			h("input", {id: "nmFrom", type: "hidden", value: from}),
+			h("button", {class: "mbtn mbtn--gold", on: {click: newMap}}, "Create the map"));
+		const card = m => h("div", {class: `mcard ${map?.id === m.id ? "on" : ""}`, on: {click: () => open(m)}},
+			h("div", {class: "mcard__pic", "data-thumb": `${m.id}|${m.updatedAt || 0}`}, thumbOf(m)),
+			h("div", {class: "mcard__txt"}, h("b", null, m.name || "Untitled"), h("small", null, `${m.w}×${m.h} · ${m.theme === "crypt" ? "dungeon" : "outdoor"} · ${m.light === "dark" ? "dark" : "lit"}`)),
+			h("div", {class: "mcard__act"},
+				h("button", {class: "iconbtn", title: "Duplicate", on: {click: e => { e.stopPropagation(); dup(m); }}}, "⎘"),
+				h("button", {class: "iconbtn", title: "Delete", on: {click: e => { e.stopPropagation(); del(m); }}}, "✕")));
+		fill($("#list"),
+			h("div", {class: "mlib__head"}, h("h3", null, "Your maps"), h("button", {class: "mbtn mbtn--gold mbtn--sm", on: {click: () => { showNew = true; refreshList().then(() => $("#nmName")?.focus()); }}}, "+ New")),
+			showNew ? newForm : null,
+			h("div", {class: "mlib__list"}, maps.length ? maps.map(card) : h("p", {class: "muted small"}, "No maps yet: make the first one.")));
+		renderEmpty();
+	}
+	function renderEmpty () {
+		$("#empty").classList.toggle("hidden", !!map); $("#hint").classList.toggle("hidden", !map);
+		if (map) return;
+		fill($("#empty"), h("div", {class: "me__emptybox"},
+			h("h2", null, "Draw a battle map"),
+			h("p", null, "Start from a generated cave, crypt or forest, then paint the terrain square by square, add pictures from the art pack and mark where the party starts."),
+			h("div", {class: "me__emptyact"},
+				h("button", {class: "mbtn mbtn--gold", on: {click: () => { showNew = true; refreshList().then(() => $("#nmName")?.focus()); }}}, "+ New map"),
+				maps.length ? h("span", {class: "muted small"}, "or open one on the left") : null)));
 	}
 
 	async function newMap () {
@@ -38,7 +71,7 @@
 		let m;
 		if (from.startsWith("gen:")) {
 			const g = DTMapGen[from.slice(4)](w, hh);
-			m = {name: ($("#nmName").value !== "New map" && $("#nmName").value) || DTMapGen.KINDS[from.slice(4)].replace(/ \(generated\)/, ""), w, h: hh, tiles: g.tiles, theme: g.theme, light: g.light, props: [], partySpawns: g.partySpawns};
+			m = {name: $("#nmName").value.trim() || DTMapGen.KINDS[from.slice(4)].replace(/ \(generated\)/, ""), w, h: hh, tiles: g.tiles, theme: g.theme, light: g.light, props: [], partySpawns: g.partySpawns};
 		} else if (from.startsWith("tpl:")) {
 			const sc = await fetch(`/api/scenario?id=${from.slice(4)}`).then(r => r.json());
 			m = {name: $("#nmName").value || sc.name, w: sc.map.w, h: sc.map.h, tiles: sc.map.tiles.slice(), theme: sc.theme, light: sc.light || (sc.theme === "crypt" ? "dark" : "bright"), props: [], partySpawns: sc.partySpawns || []};
@@ -49,6 +82,7 @@
 		}
 		m.id = uid();
 		await api.put("maps", m);
+		showNew = false;
 		await refreshList();
 		open(maps.find(x => x.id === m.id) || m);
 	}
@@ -62,6 +96,7 @@
 		if (dirty && map && !confirm("Discard the changes to the current map?")) return;
 		map = JSON.parse(JSON.stringify(m)); map.props = map.props || []; map.partySpawns = map.partySpawns || [];
 		dirty = false; ed.sel = -1; ed.undo = []; ed.redo = [];
+		history.replaceState(null, "", `?map=${encodeURIComponent(map.id)}${back ? `&back=${encodeURIComponent(back)}` : ""}`);
 		fit(); await rebuild(); renderTools(); refreshList();
 	}
 	async function save () {
@@ -140,13 +175,16 @@
 		cv.width = r.width * d; cv.height = r.height * d; draw();
 	}
 	let pending = false;
-	function draw () { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; drawNow(); }); }
+	function draw () { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; drawNow(); renderSave(); }); }
 	function drawNow () {
 		const d = devicePixelRatio; ctx.setTransform(d, 0, 0, d, 0, 0);
 		ctx.clearRect(0, 0, cv.width, cv.height);
-		if (!map || !layer) { ctx.fillStyle = "#a8977c"; ctx.font = "15px Georgia"; ctx.fillText("Create a map or open one from the list.", 30, 40); return; }
+		if (!map || !layer) return;
 		const s = view.s; const X = x => view.ox + x * s; const Y = y => view.oy + y * s;
+		// the map on a table: a soft shadow and a thin gold frame
+		ctx.save(); ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 8; ctx.fillStyle = "#000"; ctx.fillRect(view.ox, view.oy, map.w * s, map.h * s); ctx.restore();
 		ctx.drawImage(layer, view.ox, view.oy, map.w * s, map.h * s);
+		ctx.strokeStyle = "rgba(215,165,72,.45)"; ctx.lineWidth = 1; ctx.strokeRect(view.ox - .5, view.oy - .5, map.w * s + 1, map.h * s + 1);
 		// party start squares
 		for (const [x, y] of map.partySpawns) {
 			ctx.fillStyle = "rgba(79,143,214,.35)"; ctx.fillRect(X(x) + 2, Y(y) + 2, s - 4, s - 4);
@@ -264,49 +302,63 @@
 	}
 	let assetQ = "";
 
+	const TOOLS = [["terrain", "Terrain", "T", "Paint the ground, walls, water"], ["prop", "Pictures", "P", "Furniture, trees, rocks from the art pack"], ["select", "Move", "V", "Select, move, turn and resize pictures"], ["spawn", "Party start", "S", "Where the heroes stand at the start"]];
+	const setTool = id => { ed.tool = id; renderTools(); draw(); };
+	function renderBar () {
+		const bar = $("#bar");
+		if (!map) { fill(bar, h("div", {class: "me__title"}, h("span", {class: "me__crumb"}, "Maps"))); return; }
+		const num = (v, on) => h("input", {class: "me__num", type: "number", min: 8, max: 80, value: v, on: {change: on}});
+		fill(bar,
+			h("div", {class: "me__title"}, h("span", {class: "me__crumb"}, "Map"),
+				h("input", {class: "me__name", value: map.name || "", placeholder: "Untitled map", on: {input: e => { map.name = e.target.value; dirty = true; renderSave(); }}})),
+			h("div", {class: "me__meta"},
+				h("div", {class: "seg"}, [["crypt", "Dungeon"], ["outdoor", "Outdoor"]].map(([v, t]) => h("button", {class: (map.theme === "crypt") === (v === "crypt") ? "on" : "", on: {click: () => { map.theme = v; dirty = true; rebuild(); renderTools(); }}}, t))),
+				h("div", {class: "seg"}, [["bright", "Bright"], ["dark", "Dark"]].map(([v, t]) => h("button", {class: (map.light === "dark") === (v === "dark") ? "on" : "", on: {click: () => { map.light = v; dirty = true; renderTools(); }}}, t))),
+				h("label", {class: "me__size"}, num(map.w, e => resize(Number(e.target.value), map.h)), "×", num(map.h, e => resize(map.w, Number(e.target.value))), h("small", null, "squares"))),
+			h("div", {class: "me__acts"},
+				h("button", {class: "iconbtn", title: "Undo (Ctrl+Z)", disabled: !ed.undo.length, on: {click: undo}}, "↶"),
+				h("button", {class: "iconbtn", title: "Redo (Ctrl+Y)", disabled: !ed.redo.length, on: {click: redo}}, "↷"),
+				h("button", {id: "saveBtn", class: "mbtn mbtn--gold", title: "Save (Ctrl+S)", on: {click: save}}, "Save")));
+		renderSave();
+	}
+	function renderSave () { const b = $("#saveBtn"); if (b) { b.textContent = dirty ? "Save changes" : "Saved"; b.classList.toggle("mbtn--dirty", dirty); } }
+	function renderToolbar () {
+		const tb = $("#toolbar");
+		if (!map) { tb.replaceChildren(); $("#zoom").replaceChildren(); return; }
+		fill(tb, TOOLS.map(([id, label, key, tip]) => h("button", {class: `me__tool ${ed.tool === id ? "on" : ""}`, title: `${tip} (key ${key})`, on: {click: () => setTool(id)}}, label, h("kbd", null, key))));
+		const z = k => { const r = cv.getBoundingClientRect(); const mx = r.width / 2, my = r.height / 2; const ns = Math.max(6, Math.min(120, view.s * k)); view.ox = mx - (mx - view.ox) * ns / view.s; view.oy = my - (my - view.oy) * ns / view.s; view.s = ns; draw(); };
+		fill($("#zoom"), h("button", {class: "iconbtn", title: "Zoom out", on: {click: () => z(1 / 1.25)}}, "−"), h("button", {class: "iconbtn", title: "Fit the map", on: {click: () => { fit(); draw(); }}}, "⤢"), h("button", {class: "iconbtn", title: "Zoom in", on: {click: () => z(1.25)}}, "+"));
+	}
 	function renderTools () {
+		renderBar(); renderToolbar(); renderEmpty();
 		const box = $("#tools");
-		if (!map) { box.replaceChildren(h("p", {class: "muted small"}, "No map open.")); return; }
-		const tool = (id, label, key) => h("button", {class: `btn btn--sm ${ed.tool === id ? "btn--on" : ""}`, title: `Shortcut: ${key.toUpperCase()}`, on: {click: () => { ed.tool = id; renderTools(); draw(); }}}, label);
+		if (!map) { fill(box, h("div", {class: "mpanel__empty"}, "Open or create a map to edit it.")); return; }
 		const p = map.props[ed.sel];
+		const head = (t, sub) => h("div", {class: "mpanel__head"}, h("h3", null, t), sub ? h("p", null, sub) : null);
+		const seg = (items, cur, on) => h("div", {class: "seg seg--full"}, items.map(([v, t]) => h("button", {class: cur === v ? "on" : "", on: {click: () => on(v)}}, t)));
 		fill(box,
-			h("div", {class: "card"},
-				h("label", null, "Name", h("input", {value: map.name || "", on: {input: e => { map.name = e.target.value; dirty = true; }}})),
-				h("div", {class: "row2"},
-					h("label", null, "Look", h("select", {on: {change: e => { map.theme = e.target.value; dirty = true; rebuild(); }}}, h("option", {value: "crypt", selected: map.theme === "crypt"}, "Dungeon (stone)"), h("option", {value: "outdoor", selected: map.theme !== "crypt"}, "Outdoor (grass)"))),
-					h("label", null, "Light", h("select", {on: {change: e => { map.light = e.target.value; dirty = true; }}}, h("option", {value: "bright", selected: map.light !== "dark"}, "Bright light"), h("option", {value: "dark", selected: map.light === "dark"}, "Darkness")))),
-				h("div", {class: "row2"},
-					h("label", null, "Width", h("input", {type: "number", min: 8, max: 80, value: map.w, on: {change: e => resize(Number(e.target.value), map.h)}})),
-					h("label", null, "Height", h("input", {type: "number", min: 8, max: 80, value: map.h, on: {change: e => resize(map.w, Number(e.target.value))}}))),
-				h("div", {class: "btnrow"},
-					h("button", {class: "btn btn--primary", on: {click: save}}, dirty ? "Save*" : "Save"),
-					h("button", {class: "btn btn--sm", disabled: !ed.undo.length, on: {click: undo}}, "↶ Undo"),
-					h("button", {class: "btn btn--sm", disabled: !ed.redo.length, on: {click: redo}}, "↷ Redo"))),
-			h("div", {class: "btnrow"}, tool("terrain", "Terrain", "t"), tool("prop", "Pictures", "p"), tool("select", "Move / edit", "v"), tool("spawn", "Party start", "s")),
-			ed.tool === "terrain" ? h("div", {class: "card"},
-				h("div", {class: "small muted"}, "Click or drag to paint · Shift+drag: rectangle · Alt+click: fill the area"),
-				h("div", {class: "btnrow"}, "Brush", [1, 2, 3].map(n => h("button", {class: `btn btn--sm ${ed.brush === n ? "btn--on" : ""}`, on: {click: () => { ed.brush = n; renderTools(); }}}, `${2 * n - 1}×${2 * n - 1}`))),
-				h("div", {class: "terrain"}, DTMap.TERRAIN.map(([t, name, rule]) => h("button", {class: `terr ${ed.t === t ? "terr--on" : ""}`, title: rule, on: {click: () => { ed.t = t; renderTools(); }}},
-					h("img", {src: swatch(t, map.theme)}), h("span", null, name, h("small", null, rule)))))) : null,
-			ed.tool === "prop" ? h("div", {class: "card"},
-				h("div", {class: "small muted"}, "Pictures are only decoration: what blocks or slows is the terrain under them. Pick one, then click the map."),
-				h("input", {placeholder: "Search the art pack (e.g. table, tree, barrel, statue)", value: assetQ, on: {input: e => { assetQ = e.target.value; clearTimeout(searchAssets.t); searchAssets.t = setTimeout(() => searchAssets(assetQ), 250); }}}),
-				h("div", {class: "tokgrid"}, assetResults.map(r => h("img", {src: r.url, title: r.name, class: ed.palette === r.url ? "on" : "", on: {click: async () => { ed.palette = r.url; paletteImg = await DTMap.loadProp(r.url); renderTools(); }}}))),
-				!assetResults.length && assetQ.length >= 2 ? h("div", {class: "small muted"}, "Nothing found. Map packs (furniture, trees, rocks…) go in the assets folder, like the tokens.") : null) : null,
-			ed.tool === "spawn" ? h("div", {class: "card small muted"}, `Click squares to mark where the party starts (${map.partySpawns.length} marked). Without marks, heroes start in the first free squares.`) : null,
-			ed.tool === "select" || p ? h("div", {class: "card"},
-				p ? [h("div", {class: "small"}, h("b", null, "Selected picture: "), p.src.split("/").pop()),
-					h("div", {class: "row2"},
-						h("label", null, "Width (squares)", h("input", {type: "number", step: .5, min: .5, value: p.w, on: {change: e => { remember(); p.w = Math.max(.5, Number(e.target.value) || 1); dirty = true; rebuild(); }}})),
-						h("label", null, "Height (squares)", h("input", {type: "number", step: .5, min: .5, value: p.h, on: {change: e => { remember(); p.h = Math.max(.5, Number(e.target.value) || 1); dirty = true; rebuild(); }}}))),
-					h("div", {class: "btnrow"},
-						h("button", {class: "btn btn--sm", on: {click: () => { remember(); p.rot = ((p.rot || 0) + 270) % 360; dirty = true; rebuild(); }}}, "⟲ 90°"),
-						h("button", {class: "btn btn--sm", on: {click: () => { remember(); p.rot = ((p.rot || 0) + 90) % 360; dirty = true; rebuild(); }}}, "⟳ 90°"),
-						h("button", {class: "btn btn--sm", on: {click: () => { remember(); map.props.splice(ed.sel, 1); map.props.push(p); ed.sel = map.props.length - 1; dirty = true; rebuild(); }}}, "To front"),
-						h("button", {class: "btn btn--sm", on: {click: () => { remember(); map.props.splice(ed.sel, 1); ed.sel = -1; dirty = true; rebuild(); renderTools(); }}}, "Delete")),
-					h("div", {class: "small muted"}, "Drag to move (Alt: free placement) · Q/E rotate · +/- size · Del delete")]
-					: h("div", {class: "small muted"}, "Click a picture on the map to select it.")) : null,
-		);
+			ed.tool === "terrain" ? [head("Terrain", "Click or drag to paint · Shift+drag: a rectangle · Alt+click: fill an area"),
+				h("div", {class: "mfield"}, "Brush"), seg([[1, "1×1"], [2, "3×3"], [3, "5×5"]], ed.brush, v => { ed.brush = v; renderTools(); }),
+				h("div", {class: "tgrid"}, DTMap.TERRAIN.map(([t, name, rule]) => h("button", {class: `tcell ${ed.t === t ? "on" : ""}`, title: rule, on: {click: () => { ed.t = t; renderTools(); }}},
+					h("img", {src: swatch(t, map.theme), alt: ""}), h("b", null, name), h("small", null, rule))))] : null,
+			ed.tool === "prop" ? [head("Pictures", "Decoration only: what blocks or slows is the terrain under them. Pick one, then click the map."),
+				h("input", {class: "msearch", type: "search", placeholder: "Search: table, tree, barrel, statue…", value: assetQ, on: {input: e => { assetQ = e.target.value; clearTimeout(searchAssets.t); searchAssets.t = setTimeout(() => searchAssets(assetQ), 250); }}}),
+				h("div", {class: "mpics"}, assetResults.map(r => h("button", {class: `mpic ${ed.palette === r.url ? "on" : ""}`, title: r.name, on: {click: async () => { ed.palette = r.url; paletteImg = await DTMap.loadProp(r.url); renderTools(); }}}, h("img", {src: r.url, alt: ""})))),
+				!assetResults.length ? h("div", {class: "mpanel__note"}, assetQ.length >= 2 ? "Nothing found. Map packs (furniture, trees, rocks…) go in the assets folder, like the tokens." : "Write at least two letters to search the art pack.") : null] : null,
+			ed.tool === "spawn" ? [head("Party start", "Click squares to mark where the heroes stand when the fight begins; click again to remove."),
+				h("div", {class: "mstat"}, h("b", null, String(map.partySpawns.length)), h("span", null, map.partySpawns.length === 1 ? "square marked" : "squares marked")),
+				h("div", {class: "mpanel__note"}, "Without marks, the heroes start in the first free squares."),
+				map.partySpawns.length ? h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); map.partySpawns = []; dirty = true; draw(); renderTools(); }}}, "Clear the marks") : null] : null,
+			ed.tool === "select" || p ? [head(p ? "Selected picture" : "Move", p ? p.src.split("/").pop().replace(/\.[a-z]+$/i, "").replace(/_/g, " ") : "Click a picture on the map to select it."),
+				p ? [h("div", {class: "mrow2"},
+						h("label", {class: "mfield"}, "Width", h("input", {type: "number", step: .5, min: .5, value: p.w, on: {change: e => { remember(); p.w = Math.max(.5, Number(e.target.value) || 1); dirty = true; rebuild(); }}})),
+						h("label", {class: "mfield"}, "Height", h("input", {type: "number", step: .5, min: .5, value: p.h, on: {change: e => { remember(); p.h = Math.max(.5, Number(e.target.value) || 1); dirty = true; rebuild(); }}}))),
+					h("div", {class: "mbtns"},
+						h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); p.rot = ((p.rot || 0) + 270) % 360; dirty = true; rebuild(); }}}, "⟲ 90°"),
+						h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); p.rot = ((p.rot || 0) + 90) % 360; dirty = true; rebuild(); }}}, "⟳ 90°"),
+						h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); map.props.splice(ed.sel, 1); map.props.push(p); ed.sel = map.props.length - 1; dirty = true; rebuild(); }}}, "To front"),
+						h("button", {class: "mbtn mbtn--danger", on: {click: () => { remember(); map.props.splice(ed.sel, 1); ed.sel = -1; dirty = true; rebuild(); renderTools(); }}}, "Delete")),
+					h("div", {class: "mpanel__note"}, "Drag to move (Alt: free placement) · Q / E rotate · + / − size · Del delete")] : null] : null);
 	}
 
 	/* ---------------- start ---------------- */
@@ -315,6 +367,6 @@
 		const q = new URLSearchParams(location.search);
 		const id = q.get("map");
 		const m = id && maps.find(x => x.id === id); if (m) open(m);
-		if (q.get("new")) $("#nmName").focus();
+		if (q.get("new")) { showNew = true; refreshList().then(() => $("#nmName")?.focus()); }
 	});
 })();

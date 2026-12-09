@@ -267,6 +267,7 @@ const server = http.createServer(async (req, res) => {
 			const lv = Math.max(1, Math.min(20, Math.round(Number(level) || 1)));
 			const c = H.makeHero(h, lv, `pc-${key}-${lv}-${Date.now().toString(36)}`);
 			const tpl = LIB.get("characters", `tpl-pc-${key}`); if (tpl?.token) c.token = tpl.token;
+			c.origin = "ready-made";
 			LIB.put("characters", c.id, c);
 			return json(200, {id: c.id, name: c.name});
 		}

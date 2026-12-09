@@ -8,17 +8,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Maps · Behold</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/maps.css">
 </head>
-<body class="tool">
+<body class="tool mapsed">
 <div id="nav"></div>
-<div class="tool__grid">
-	<aside class="tool__side" id="list"></aside>
-	<main class="center" id="stage">
+<div class="me">
+	<header class="me__bar" id="bar"></header>
+	<aside class="me__lib" id="list"></aside>
+	<main class="me__stage" id="stage">
 		<canvas id="cv"></canvas>
-		<div class="hint" id="hint">Left: paint · Right-drag: pan · Wheel: zoom · Ctrl+Z: undo</div>
+		<div class="me__tools" id="toolbar"></div>
+		<div class="me__zoom" id="zoom"></div>
+		<div class="me__hint" id="hint">Left: paint · Right-drag: pan · Wheel: zoom · Ctrl+Z: undo</div>
+		<div class="me__empty hidden" id="empty"></div>
 	</main>
-	<aside class="tool__side tool__side--r" id="tools"></aside>
+	<aside class="me__panel" id="tools"></aside>
 </div>
+<div id="toast" class="toast hidden"></div>
 <script src="/ui.js"></script>
 <script src="/maprender.js"></script>
 <script src="/touch.js"></script>
