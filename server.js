@@ -1,4 +1,4 @@
-/* D&D Tactics server: static client + WebSocket rooms. Run with `node server.js` (Node 18+). */
+/* Behold server: static client + WebSocket rooms. Run with `node server.js` (Node 18+). */
 "use strict";
 const http = require("http");
 const fs = require("fs");
@@ -218,15 +218,19 @@ const server = http.createServer(async (req, res) => {
 		if (url.pathname === "/api/me") {
 			// addresses of this computer on the network, for the players' links when the DM uses "localhost"
 			const lan = isDm ? lanAddresses() : [];
-			return json(200, {dm: isDm, user, accounts: AUTH.count() > 0, signup: AUTH.signupOpen(), lan});
+			return json(200, {dm: isDm, user, email: isDm ? AUTH.emailOf(user) : undefined, accounts: AUTH.count() > 0, signup: AUTH.signupOpen(), lan, version: VERSION});
 		}
 		if ((url.pathname === "/api/dm/login" || url.pathname === "/api/dm/register") && req.method === "POST") {
-			const {user: name, password} = JSON.parse(await body(10000) || "{}");
+			const {user: name, password, email} = JSON.parse(await body(10000) || "{}");
 			let u;
-			if (url.pathname.endsWith("register")) { try { u = AUTH.register(name, password); } catch (e) { return json(400, {error: e.message}); } }
+			if (url.pathname.endsWith("register")) { try { u = AUTH.register(name, password, email); } catch (e) { return json(400, {error: e.message}); } }
 			else if (!AUTH.check(name, password)) { await new Promise(r => setTimeout(r, 600)); return json(403, {error: "Wrong user name or password"}); }
 			else u = AUTH.norm(name);
 			return json(200, {ok: true, user: u}, {"set-cookie": AUTH.setCookie(AUTH.newSession(u))});
+		}
+		if (url.pathname === "/api/dm/email" && req.method === "POST") {
+			if (!isDm) return json(403, {error: "DM only"});
+			try { AUTH.setEmail(user, JSON.parse(await body(10000) || "{}").email); return json(200, {ok: true}); } catch (e) { return json(400, {error: e.message}); }
 		}
 		if (url.pathname === "/api/dm/logout" && req.method === "POST") { AUTH.endSession(req); return json(200, {ok: true}, {"set-cookie": AUTH.clearCookie()}); }
 		if (url.pathname === "/api/dm/password" && req.method === "POST") {
@@ -280,6 +284,19 @@ const server = http.createServer(async (req, res) => {
 		if (url.pathname === "/api/settings/online") {
 			if (req.method === "PUT") return json(200, ONLINE.saveSettings(JSON.parse(await body(10000) || "{}")));
 			return json(200, ONLINE.settings());
+		}
+		if (url.pathname === "/api/online/access") {
+			if (!isDm) return json(403, {error: "DM only"});
+			try {
+				// the request goes out with this DM's account: their user name and e-mail
+				if (req.method === "DELETE") { const cur = ONLINE.settings(); ONLINE.saveSettings({...cur, request: null}); return json(200, {ok: true}); }
+				if (req.method === "POST") { const b = JSON.parse(await body(10000) || "{}"); return json(200, await ONLINE.requestAccess({name: user, contact: AUTH.emailOf(user), note: b.note || ""})); }
+				return json(200, await ONLINE.accessStatus());
+			} catch (e) { return json(400, {error: e.message}); }
+		}
+		if (url.pathname === "/api/online/deploy") {
+			if (!isDm) return json(403, {error: "DM only"});
+			return json(200, req.method === "POST" ? await ONLINE.deploy() : ONLINE.deployStatus());
 		}
 		const om = url.pathname.match(/^\/api\/online\/(build|op|sync|attach)$/);
 		if (om && req.method === "POST") {
@@ -479,7 +496,7 @@ console.log(`Art assets: ${ASSETS.scan()} images in ${ASSETS.DIR}`);
 { const first = LIB.isEmpty(); const n = LIB.seedExamples(); if (n) console.log(first ? `First start: ${n} example files copied into ./library (campaigns, maps, heroes)` : `${n} new example files copied into ./library (campaign templates and ready-made heroes)`); }
 load().then(() => {
 	server.listen(PORT, () => {
-		console.log(`D&D Tactics ${VERSION} running on http://localhost:${PORT}`);
+		console.log(`Behold ${VERSION} running on http://localhost:${PORT}`);
 		console.log("Players on your network can join with http://<your-ip>:" + PORT);
 	});
 }).catch(e => { console.error("Could not load the 5etools data:", e.message); process.exit(1); });

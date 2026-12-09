@@ -1,4 +1,4 @@
-# D&D Tactics: the Node server (no dependencies) serves the game, the WebSocket rooms and the DM's tools.
+# Behold: the Node server (no dependencies) serves the game, the WebSocket rooms and the DM's tools.
 FROM node:22-alpine
 
 WORKDIR /app

@@ -2,5 +2,5 @@
   "name": "dnd-tactics-sessions",
   "private": true,
   "type": "module",
-  "description": "Online sessions of D&D Tactics: a Cloudflare Worker with one Durable Object per game"
+  "description": "Online sessions of Behold: a Cloudflare Worker with one Durable Object per game"
 }

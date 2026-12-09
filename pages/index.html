@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D&amp;D Tactics __TAG__ — turn-based D&amp;D 5e battles in the browser</title>
+<title>Behold __TAG__ — turn-based D&amp;D 5e battles in the browser</title>
 <meta name="description" content="Turn-based D&amp;D 5e (2014) tactical battles in the browser: the DM builds campaigns, the players join with a link. Self-hosted with Docker or Helm.">
 <style>
 	:root { --bg: #16130f; --panel: #221d17; --panel2: #2b241c; --line: #4a3d2e; --text: #eadfcb; --muted: #a8977c; --gold: #d7a548; --blue: #4f8fd6; }
@@ -17,7 +20,7 @@
 	header.top { position: sticky; top: 0; z-index: 5; backdrop-filter: blur(10px); background: rgba(22,19,15,.8); border-bottom: 1px solid var(--line); }
 	header.top .wrap { display: flex; align-items: center; gap: 16px; height: 58px; }
 	.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); font-family: Georgia, serif; font-size: 20px; }
-	.logo { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(135deg, #d7a548, #8a5a1c); font-size: 14px; font-weight: bold; color: #1b1408; }
+	.logo { width: 34px; height: 34px; display: block; object-fit: contain; }
 	header nav { margin-left: auto; display: flex; gap: 4px; overflow-x: auto; }
 	header nav a { color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
 	header nav a:hover { color: var(--text); background: rgba(255,255,255,.05); }
@@ -74,7 +77,7 @@
 </head>
 <body>
 <header class="top"><div class="wrap">
-	<a class="brand" href="#"><span class="logo">DT</span>D&amp;D Tactics</a>
+	<a class="brand" href="#"><img class="logo" src="logo.svg" alt="">Behold</a>
 	<nav><a href="#features">Features</a><a href="#screens">Screens</a><a href="#install">Install</a><a href="#start">First steps</a><a href="https://github.com/__REPO__">GitHub</a></nav>
 </div></header>
 
@@ -180,7 +183,7 @@ npm start</code></pre>
 </div></section>
 
 <footer><div class="wrap">
-	D&amp;D Tactics __TAG__ · Rules and game data from the D&amp;D 5e System Reference and <a href="https://5e.tools">5etools</a>; token and map art by
+	Behold __TAG__ · Rules and game data from the D&amp;D 5e System Reference and <a href="https://5e.tools">5etools</a>; token and map art by
 	<a href="https://www.forgotten-adventures.net">Forgotten Adventures</a> (not distributed here). Not affiliated with Wizards of the Coast.
 </div></footer>
 

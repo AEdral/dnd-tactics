@@ -2,51 +2,47 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>D&amp;D Tactics</title>
+<title>Behold</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/home.css">
 </head>
 <body>
-<div id="lobby" class="home">
+<div id="lobby" class="home title">
+	<canvas id="titleBg" class="title__bg" aria-hidden="true"></canvas>
 	<div class="landing"><div class="landing__in">
-		<div class="landing__head">
-			<div class="brand"><div class="brand__logo">DT</div><div class="brand__name">D&amp;D Tactics</div></div>
-			<p>Turn-based 5e battles on a grid, with the rules and the data of 5etools.</p>
+		<div class="title__in">
+			<img class="title__logo" src="/logo.svg" alt="">
+			<h1 class="title__name">Behold</h1>
+			<p class="title__sub">Tactical 5e battles on a grid, run by the Dungeon Master</p>
+			<form id="dmForm" class="title__panel">
+				<p id="dmText" class="title__hello"></p>
+				<div id="dmFields" class="choice__fields">
+					<input id="dmUser" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="User name" aria-label="User name">
+					<input id="dmEmail" class="hidden" type="email" autocomplete="email" placeholder="E-mail (for online access)" aria-label="E-mail">
+					<input id="dmPw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
+					<input id="dmPw2" class="hidden" type="password" autocomplete="new-password" placeholder="Password again" aria-label="Password again">
+				</div>
+				<button class="title__btn title__btn--main" id="dmGo" type="submit">Enter</button>
+				<button class="title__btn" id="dmAlt" type="button">Create a DM account</button>
+				<button class="title__btn hidden" id="dmOut" type="button">Log out</button>
+				<div class="formerr" id="dmErr"></div>
+			</form>
+			<!-- a player who arrives with a quick-battle link (/?room=CODE) -->
+			<form id="codeBox" class="title__panel hidden">
+				<p class="title__hello">Joining game <b id="codeShow"></b></p>
+				<input id="joinName" maxlength="30" placeholder="Your name" aria-label="Your name">
+				<input id="joinCode" type="hidden">
+				<button class="title__btn title__btn--main" id="join" type="submit">Join the game</button>
+			</form>
+			<p class="title__hint">Players don't need an account: they join with the link the DM sends them.</p>
+			<p id="lobbyErr" class="formerr" style="text-align:center"></p>
 		</div>
-		<div class="choices">
-			<section class="choice">
-								<h2>Dungeon Master</h2>
-				<p id="dmText">Your campaigns, maps, characters and fights. Players join with the link of a campaign.</p>
-				<div class="seg" id="dmTabs"><button type="button" data-tab="login" class="on">Log in</button><button type="button" data-tab="register">Create a DM account</button></div>
-				<form id="dmForm" class="choice__form">
-					<div id="dmFields" class="choice__fields">
-						<label class="field"><span>User name</span><input id="dmUser" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. mastermike"></label>
-						<label class="field"><span id="dmPwLabel">Password</span><input id="dmPw" type="password" autocomplete="current-password" placeholder="••••••"></label>
-						<label class="field hidden" id="dmPw2Field"><span>Password again</span><input id="dmPw2" type="password" autocomplete="new-password" placeholder="••••••"></label>
-					</div>
-					<button class="bigbtn" id="dmGo" type="submit">Log in as DM</button>
-					<div class="formerr" id="dmErr"></div>
-				</form>
-			</section>
-			<section class="choice choice--player">
-								<h2>Join a campaign</h2>
-				<p>Open or paste the link your DM gave you, then pick your hero or bring a new one.</p>
-				<form id="joinForm" class="choice__form">
-					<label class="field"><span>Campaign link</span><input id="campLink" placeholder="http://…/join/…" autocomplete="off"></label>
-					<button class="bigbtn bigbtn--blue" type="submit">Join a campaign</button>
-					<div class="formerr" id="joinErr"></div>
-					<div class="note">Got a <b>game code</b> for a quick battle instead? <button type="button" class="linkbtn" id="codeToggle">Join with a game code</button></div>
-					<div id="codeBox" class="hidden" style="display:flex;flex-direction:column;gap:8px">
-						<label class="field"><span>Game code</span><input id="joinCode" maxlength="6" placeholder="e.g. 4F2A9C"></label>
-						<label class="field"><span>Your name</span><input id="joinName" maxlength="30" placeholder="Name"></label>
-						<button class="bigbtn bigbtn--ghost" id="join" type="button">Join game</button>
-					</div>
-				</form>
-			</section>
-		</div>
-		<p id="lobbyErr" class="formerr" style="text-align:center"></p>
 	</div></div>
+	<div class="title__foot"><span id="titleScene"></span><span id="titleVer"></span></div>
 </div>
 
 <div id="game" class="game hidden">
@@ -107,6 +103,8 @@
 <script src="/maprender.js"></script>
 <script src="/touch.js"></script>
 <script src="/online.js"></script>
+<script src="/fx.js"></script>
+<script src="/titlebg.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

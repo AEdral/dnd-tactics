@@ -1,19 +1,24 @@
-// The online session server of D&D Tactics on Cloudflare Workers (free plan): one Durable Object per game.
+// The online session server of Behold on Cloudflare Workers (free plan): one Durable Object per game.
 // Deployed by .github/workflows/release.yml on every v* tag; by hand: npx wrangler deploy (from this folder).
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "dnd-tactics-sessions",
+  // keep the variables set in the Cloudflare dashboard (ACCESS…) when the release workflow deploys
+  "keep_vars": true,
   "main": "index.js",
   "compatibility_date": "2025-11-01",
   "workers_dev": true,
   "durable_objects": {
-    "bindings": [{"name": "SESSIONS", "class_name": "GameSession"}]
+    "bindings": [{"name": "SESSIONS", "class_name": "GameSession"}, {"name": "REGISTRY", "class_name": "Registry"}]
   },
   // the Workers Free plan only has SQLite-backed Durable Objects
-  "migrations": [{"tag": "v1", "new_sqlite_classes": ["GameSession"]}],
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["GameSession"]}, {"tag": "v2", "new_sqlite_classes": ["Registry"]}],
   "vars": {
     "SESSION_IDLE_HOURS": "6",   // a session nobody uses for this long is deleted
     "SESSION_MAX_HOURS": "48"    // and none lives longer than this
   }
-  // optional secret CREATE_KEY (npx wrangler secret put CREATE_KEY): only DM apps that know it can open sessions
+  // who may open sessions (optional):
+  //  - secret CREATE_KEY (npx wrangler secret put CREATE_KEY): only DM apps that know it
+  //  - "ACCESS": "approval" (here, or in the dashboard) plus the secrets ADMIN_KEY, OWNER_EMAIL and RESEND_API_KEY:
+  //    other DMs ask for access from their app, the owner gets an e-mail with Allow / Refuse (docs/online.md)
 }

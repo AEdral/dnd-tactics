@@ -1,4 +1,4 @@
-/* D&D Tactics: the extension's storage API, backed by the game server's library (./library/characters) instead of
+/* Behold: the extension's storage API, backed by the game server's library (./library/characters) instead of
  * chrome.storage / Google Drive. Same functions as src/store.js of the 5etools Characters extension. */
 (function () {
 	const CS = globalThis.CS5E;

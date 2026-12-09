@@ -1,4 +1,6 @@
-# D&D Tactics
+# Behold
+
+*(formerly D&D Tactics; the repository, the container image and the Helm chart keep the name `dnd-tactics`)*
 
 Turn-based tactical combat with the D&D 5e (2014) rules, in the style of Baldur's Gate, played in the browser.
 Rules data (monsters, spells, items, classes) comes from [5etools](https://5e.tools); characters come from the
@@ -292,8 +294,10 @@ and any error.
 
 ## Logging in: Dungeon Master or player
 
-The start page has two choices:
-- **Dungeon Master** — *Create a DM account* (a user name and a password of at least 6 characters), then *Log in*. Accounts
+The start page is a title screen (one of four living scenes at random: the brazier, the deep forest, the endless
+dunes, the Underdark) with the DM's login only: players never need an account, they come with a link.
+- **Dungeon Master** — *Create a DM account* (a user name, an e-mail and a password of at least 6 characters), then *Enter*.
+  The e-mail is the one used when you ask for access to a session server (*Online play → Play on AEdral's server*). Accounts
   are kept in `library/accounts.json` (passwords as scrypt hashes; a login lasts 30 days on that device). Every DM has the
   **DM home**: campaigns, characters, maps and quick battles. Campaigns and maps belong to the DM who made them (other DMs
   don't see them); the examples are shared by every DM; characters are shared by everybody. Only a DM can change maps and
@@ -305,7 +309,7 @@ The start page has two choices:
   is on `localhost`). On the campaign page they write their name and pick their hero: one of the campaign's party, one they
   made before, a `.json` of the 5etools Characters builder, or a new one made in the builder; they can also upload its
   top-down token. They enter the fight the DM is running, or wait for it and go in by themselves when it starts; when the DM
-  moves on to another fight, they follow. Quick battles still use a game code (*Join with a game code*).
+  moves on to another fight, they follow. Quick battles use a link with a game code (`/?room=CODE`): the player only writes a name.
 - **A new link keeps unwanted players out** — **↻** next to the link on the DM home (or *↻ New link* on the board) makes a new
   player link. The old one stops working at once: whoever is in the campaign's game with it is sent out (their heroes go
   back to the DM) and can't come back with it. Send the new link only to the players you want.
@@ -349,6 +353,18 @@ They are made by `node tools/make-examples.js`, which also checks that every cre
 to make your own starting set. In a map, each row of `tiles` is a line of squares:
 `.` floor, `,` dirt, `=` wooden floor, `#` wall, `D` door, `~` shallow water, `W` deep water, `r` rubble, `x` brush,
 `s` stairs, `T` tree, `p` pillar/boulder, `c` crate/coffin/low wall; `partySpawns` are the squares where the heroes start.
+
+**Online play** (*Online play…* in the DM's menu): ask for access to the author's server (he gets an e-mail and says
+yes or no), or create your own free server on Cloudflare in a few clicks. The whole process, the owner's setup of the
+e-mail approval and what to do when the e-mail doesn't arrive are in [docs/online.md](docs/online.md).
+
+**Effects**: spells and attacks are drawn with particles (projectiles with trails, explosions that fill the area, cones and
+lines, sword swings with sparks, healing motes, casting runes), coloured by damage type; lingering areas (Moonbeam, Flaming
+Sphere, Cloud of Daggers, clouds, darkness, Spirit Guardians) keep moving while they last.
+
+**Tokens for everyone**: a creature with no token of its own in your art packs gets a stand-in of the same type and size
+(a priest for a priest, an archer for a bowman, a fiend for a fiend), always the same one for the same name.
+`node tools/token-report.js [sources]` lists who uses a stand-in; a fixed choice goes in `assets/overrides.json`.
 
 ## The DM's tools: Maps, Characters, Dungeons
 

@@ -1,4 +1,4 @@
-/* D&D Tactics: start the character builder of the 5etools Characters extension on the "Characters" page */
+/* Behold: start the character builder of the 5etools Characters extension on the "Characters" page */
 (async function () {
 	const CS = globalThis.CS5E;
 	try {

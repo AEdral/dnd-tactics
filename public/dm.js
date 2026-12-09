@@ -178,24 +178,81 @@
 		const r = await fetch("/api/examples", {method: "POST"}).then(x => x.json());
 		toast(`${r.copied} example files restored`); load();
 	};
-	// playing online: where the session server and the players' page are
+	// playing online: the author's server (ask for access), your own server (made for you), or any address (advanced)
 	async function onlineSettings () {
 		const c = await fetch("/api/settings/online").then(r => r.json());
 		const srv = h("input", {value: c.server || "", placeholder: "https://dnd-tactics-sessions.<your-name>.workers.dev"});
 		const page = h("input", {value: c.playPage || "", placeholder: "https://<you>.github.io/dnd-tactics/play/"});
 		const key = h("input", {value: c.createKey || "", placeholder: "only if your server has a CREATE_KEY", type: "password", autocomplete: "off"});
 		const res = h("div", {class: "note"});
+		const accBox = h("div"); const ownBox = h("div");
+		let timer = null; let closed = false;
+		const stop = () => { closed = true; clearTimeout(timer); };
+		// 1. the author's server
+		const me = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
+		const em = h("input", {type: "email", placeholder: "Your e-mail (the owner sees it)", value: me.email || ""});
+		const nt = h("input", {placeholder: "A line for the owner (optional)"});
+		async function drawAccess () {
+			if (closed) return;
+			const st = await fetch("/api/online/access").then(r => r.json()).catch(() => ({status: "none"}));
+			if (st.status === "connected") fill(accBox, h("p", {class: "ok"}, "Connected to AEdral's server: you can open online games."));
+			else if (st.status === "pending") {
+				fill(accBox, h("p", null, `Request sent as ${me.user}: waiting for the owner's answer. This app connects by itself as soon as he allows it.`),
+					st.mailed ? null : h("p", {class: "warn"}, `The request is saved on the server, but its e-mail could not be sent (${st.why || "the mail is not set up"}). The owner can still allow it from his list, or tell him.`),
+					h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", type: "button", on: {click: async () => { await fetch("/api/online/access", {method: "DELETE"}); drawAccess(); }}}, "Cancel the request"));
+				timer = setTimeout(drawAccess, 8000);
+			}
+			else fill(accBox,
+				st.status === "denied" ? h("p", {class: "warn"}, "The owner refused the last request.") : null,
+				st.status === "own" ? h("p", {class: "small muted"}, `You are using another server (${st.server}).`) : null,
+				h("p", {class: "small"}, "The request goes out with your DM account: ", h("b", null, me.user || "?"), me.email ? ` (${me.email})` : ""),
+				me.email ? null : em, nt,
+				h("button", {class: "bigbtn bigbtn--sm", type: "button", on: {click: async () => {
+					if (!me.email) {
+						if (!em.value.trim()) { em.focus(); toast("Write your e-mail"); return; }
+						const r0 = await fetch("/api/dm/email", {method: "POST", body: JSON.stringify({email: em.value.trim()})}).then(x => x.json()).catch(() => ({error: "No answer"}));
+						if (r0.error) { toast(r0.error); return; }
+						me.email = em.value.trim();
+					}
+					const r = await fetch("/api/online/access", {method: "POST", body: JSON.stringify({note: nt.value.trim()})}).then(x => x.json()).catch(() => ({error: "No answer"}));
+					if (r.error) { toast(r.error); return; }
+					drawAccess();
+				}}}, "Ask for access"));
+		}
+		// 2. your own server, made for you with your Cloudflare account
+		async function drawOwn (start = false) {
+			if (closed) return;
+			const j = await fetch("/api/online/deploy", start ? {method: "POST"} : {}).then(r => r.json()).catch(() => ({state: "error", step: "No answer from the app"}));
+			const steps = h("ol", {class: "ownsteps"},
+				h("li", null, "A free Cloudflare account: ", h("a", {href: "https://dash.cloudflare.com/sign-up", target: "_blank", rel: "noopener"}, "sign up"), " (or log in when the browser asks)."),
+				h("li", null, "Press ", h("b", null, "Create my server"), ": a browser window opens to connect your account, then the server is published for you."),
+				h("li", null, "Done: the address is saved here and your online games use it."));
+			fill(ownBox, steps,
+				j.state !== "idle" ? h("p", {class: j.state === "error" ? "warn" : j.state === "done" ? "ok" : ""}, j.step, j.url ? h("code", null, ` ${j.url}`) : null) : null,
+				j.hint ? h("p", {class: "small"}, j.hint, " ", h("a", {href: "https://dash.cloudflare.com/?to=/:account/workers-and-pages", target: "_blank", rel: "noopener"}, "Open Workers & Pages")) : null,
+				j.state === "running" || j.state === "error" ? h("pre", {class: "log"}, (j.log || []).slice(-8).join("\n")) : null,
+				j.state === "running" ? null : h("button", {class: "bigbtn bigbtn--sm", type: "button", on: {click: () => drawOwn(true)}}, j.state === "done" ? "Publish again (update)" : "Create my server"));
+			if (j.state === "running") timer = setTimeout(() => drawOwn(), 1500);
+			if (j.state === "done") srv.value = j.url;
+		}
 		dialog("Online play", [
-			h("p", {class: "note", style: {margin: 0}}, "Online games run on your session server (Cloudflare, free) and the players join from the page on GitHub Pages: nothing to install for them. See docs/online.md."),
-			h("label", {class: "field"}, "Session server", srv), h("label", {class: "field"}, "Players' page", page), h("label", {class: "field"}, "Create key (optional)", key),
-			h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", type: "button", on: {click: async () => {
-				res.textContent = "Testing…";
-				try { const r = await fetch(`${srv.value.trim().replace(/\/+$/, "")}/health`).then(x => x.json()); res.textContent = r.ok ? "✓ The session server answers." : "It answers, but it is not a D&D Tactics session server."; }
-				catch (e) { res.textContent = "✗ No answer from that address."; }
-			}}}, "Test the server"), res], "Save", async () => {
-			await fetch("/api/settings/online", {method: "PUT", body: JSON.stringify({server: srv.value, playPage: page.value, createKey: key.value})});
+			h("p", {class: "note", style: {margin: 0}}, "Online games run on a session server (Cloudflare, free) and the players join from a web page: nothing to install for them."),
+			h("details", {class: "opt", open: c.server ? null : true}, h("summary", null, h("b", null, "Play on AEdral's server"), h("small", null, " — ask the author of the game: he gets an e-mail and says yes or no")), accBox),
+			h("details", {class: "opt"}, h("summary", null, h("b", null, "Create your own server"), h("small", null, " — on your free Cloudflare account, step by step")), ownBox),
+			h("details", {class: "opt"}, h("summary", null, h("b", null, "Advanced"), h("small", null, " — the addresses by hand")),
+				h("label", {class: "field"}, "Session server", srv), h("label", {class: "field"}, "Players' page", page), h("label", {class: "field"}, "Create key (optional)", key),
+				h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", type: "button", on: {click: async () => {
+					res.textContent = "Testing…";
+					try { const r = await fetch(`${srv.value.trim().replace(/\/+$/, "")}/health`).then(x => x.json()); res.textContent = r.ok ? "The session server answers." : "It answers, but it is not a Behold session server."; }
+					catch (e) { res.textContent = "No answer from that address."; }
+				}}}, "Test the server"), res)], "Save", async () => {
+			stop();
+			const cur = await fetch("/api/settings/online").then(r => r.json());
+			await fetch("/api/settings/online", {method: "PUT", body: JSON.stringify({...cur, server: srv.value, playPage: page.value, createKey: key.value})});
 			toast("Online play settings saved");
 		});
+		const box = $("#dlg").lastElementChild; new MutationObserver((_, o) => { if (!box.isConnected) { stop(); o.disconnect(); } }).observe($("#dlg"), {childList: true});
+		drawAccess(); drawOwn();
 	}
 	$("#onBtn").onclick = onlineSettings;
 	if (location.hash === "#online") setTimeout(onlineSettings, 300);

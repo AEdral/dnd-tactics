@@ -31,7 +31,7 @@ globalThis.WebSocketPair = class {
 };
 globalThis.WebSocketRequestResponsePair = class { constructor (req, res) { this.req = req; this.res = res; } };
 
-const {default: worker, GameSession} = await import("./index.js");
+const {default: worker, GameSession, Registry} = await import("./index.js");
 
 /** the storage of one Durable Object: a Map, plus its alarm */
 function storageFor (onAlarm) {
@@ -47,10 +47,16 @@ function storageFor (onAlarm) {
 	};
 }
 const objects = new Map();
+let registry = null;
 const env = {
 	SESSION_IDLE_HOURS: process.env.SESSION_IDLE_HOURS || "6",
 	SESSION_MAX_HOURS: process.env.SESSION_MAX_HOURS || "48",
 	CREATE_KEY: process.env.CREATE_KEY || "",
+	ACCESS: process.env.ACCESS || "",
+	ADMIN_KEY: process.env.ADMIN_KEY || "",
+	OWNER_EMAIL: process.env.OWNER_EMAIL || "",
+	RESEND_API_KEY: process.env.RESEND_API_KEY || "",
+	REGISTRY: {idFromName: n => n, get: () => ({fetch: req => { if (!registry) { registry = new Registry({storage: storageFor(() => {})}, env); } return registry.fetch(req); }})},
 	SESSIONS: {
 		idFromName: name => name,
 		get: name => ({
@@ -95,4 +101,4 @@ attach(server, async (nodeWs, req) => {
 	nodeWs.on("message", m => { if (m === "ping") { nodeWs.send("pong"); return; } obj.webSocketMessage(end, m); });
 	nodeWs.on("close", () => { if (!end.closed) { end.closed = true; end.onClose?.(); } });
 });
-server.listen(PORT, () => console.log(`D&D Tactics session server (local) on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Behold session server (local) on http://localhost:${PORT}`));

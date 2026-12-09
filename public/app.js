@@ -1,4 +1,4 @@
-/* D&D Tactics client: lobby, top-down canvas map, initiative, action bar, DM tools. */
+/* Behold client: lobby, top-down canvas map, initiative, action bar, DM tools. */
 "use strict";
 (function () {
 	const $ = s => document.querySelector(s);
@@ -32,49 +32,51 @@
 		get: k => { try { return JSON.parse(localStorage.getItem(`dndt:${k}`)); } catch (e) { return null; } },
 		set: (k, v) => { try { localStorage.setItem(`dndt:${k}`, JSON.stringify(v)); } catch (e) { /* private mode */ } },
 	};
-	// Dungeon Master: log in with a user name and password, or create an account
+	// the title screen: the DM logs in (or creates an account); players never need one, they come with a link
+	const bg = window.DTTitle ? DTTitle.start($("#titleBg"), params.get("scene")) : null;
+	if (bg) $("#titleScene").textContent = bg.name;
 	let dmTab = "login"; let me0 = {};
 	const setTab = t => {
 		dmTab = t;
-		document.querySelectorAll("#dmTabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
-		$("#dmPw2Field").classList.toggle("hidden", t !== "register");
-		$("#dmPwLabel").textContent = t === "register" ? "Password (at least 6 characters)" : "Password";
+		$("#dmEmail").classList.toggle("hidden", t !== "register");
+		$("#dmPw2").classList.toggle("hidden", t !== "register");
+		$("#dmPw").placeholder = t === "register" ? "Password (at least 6 characters)" : "Password";
 		$("#dmPw").autocomplete = t === "register" ? "new-password" : "current-password";
-		$("#dmGo").textContent = t === "register" ? "Create the account" : "Log in as DM";
+		$("#dmGo").textContent = t === "register" ? "Create the account" : "Enter";
+		$("#dmAlt").textContent = t === "register" ? "I have an account" : "Create a DM account";
 		$("#dmErr").textContent = "";
 	};
-	document.querySelectorAll("#dmTabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+	$("#dmAlt").onclick = () => setTab(dmTab === "register" ? "login" : "register");
 	fetch("/api/me").then(r => r.json()).then(m => {
 		me0 = m;
+		if (m.version) $("#titleVer").textContent = `v${m.version}`;
 		if (m.dm) {
-			$("#dmText").textContent = `You are logged in as ${m.user}.`;
-			$("#dmTabs").classList.add("hidden"); $("#dmFields").classList.add("hidden"); $("#dmGo").textContent = "Open the DM home →";
-		} else if (!m.accounts) { setTab("register"); $("#dmText").textContent = "First time on this server: create your DM account (players never need one)."; }
-		if (!m.dm && !m.signup) $("#dmTabs").classList.add("hidden");
-		if (params.get("login") === "dm" && !m.dm) $("#dmUser").focus();
+			$("#dmText").textContent = `Welcome back, ${m.user}`;
+			$("#dmFields").classList.add("hidden"); $("#dmAlt").classList.add("hidden"); $("#dmOut").classList.remove("hidden");
+			$("#dmGo").textContent = "Continue";
+		} else if (!m.accounts) { setTab("register"); $("#dmText").textContent = "First time here: create your Dungeon Master account."; $("#dmAlt").classList.add("hidden"); }
+		if (!m.dm && !m.signup) $("#dmAlt").classList.add("hidden");
+		if (!m.dm) $("#dmUser").focus();
 	}).catch(() => {});
+	$("#dmOut").onclick = async () => { await fetch("/api/dm/logout", {method: "POST"}); location.reload(); };
 	$("#dmForm").onsubmit = async e => {
 		e.preventDefault();
 		const next = params.get("next") && params.get("next").startsWith("/") ? params.get("next") : "/dm.html";
 		if (!me0.dm) {
 			if (dmTab === "register" && $("#dmPw").value !== $("#dmPw2").value) { $("#dmErr").textContent = "The two passwords are different"; return; }
-			const r = await fetch(`/api/dm/${dmTab === "register" ? "register" : "login"}`, {method: "POST", body: JSON.stringify({user: $("#dmUser").value, password: $("#dmPw").value})});
+			const r = await fetch(`/api/dm/${dmTab === "register" ? "register" : "login"}`, {method: "POST", body: JSON.stringify({user: $("#dmUser").value, password: $("#dmPw").value, email: $("#dmEmail").value})});
 			if (!r.ok) { $("#dmErr").textContent = (await r.json().catch(() => ({}))).error || "Login failed"; $("#dmPw").select(); return; }
 		}
 		location.href = next;
 	};
-	// Join a campaign: the link (…/join/<id>) or just its code
-	$("#joinForm").onsubmit = e => {
-		e.preventDefault();
-		const v = $("#campLink").value.trim();
-		const m = v.match(/\/join\/([A-Za-z0-9_-]+)(?:\/([A-Za-z0-9_-]+))?/);
-		if (!m) { $("#joinErr").textContent = "Paste the campaign link your DM sent you"; return; }
-		location.href = `/join/${m[1]}${m[2] ? `/${m[2]}` : ""}`;
-	};
-	$("#codeToggle").onclick = () => $("#codeBox").classList.toggle("hidden");
+	// a player arriving with a quick-battle link: only their name, then into the game
 	$("#joinName").value = store.get("name") || "";
-	if (params.get("room")) { $("#joinCode").value = params.get("room"); $("#codeBox").classList.remove("hidden"); }
-	$("#join").onclick = () => {
+	if (params.get("room") && !params.get("dm") && !params.get("campaign")) {
+		$("#joinCode").value = params.get("room").toUpperCase(); $("#codeShow").textContent = $("#joinCode").value;
+		$("#codeBox").classList.remove("hidden"); $("#dmForm").classList.add("hidden"); $("#joinName").focus();
+	}
+	$("#codeBox").onsubmit = e => {
+		e.preventDefault();
 		const name = $("#joinName").value.trim() || "Player";
 		store.set("name", name);
 		const c = $("#joinCode").value.trim().toUpperCase();
@@ -161,7 +163,7 @@
 		const first = !S;
 		const prevCur = S?.current;
 		S = m; me = m.you;
-		window.__dt = {S: m, view: () => view, walks: () => walks, anim: () => anim, send}; // handy for debugging and tests
+		window.__dt = {S: m, view: () => view, walks: () => walks, anim: () => anim, send, fx: f => { queueFx(f); draw(); }}; // handy for debugging and tests
 		// a new map (next fight of a dungeon, reset): fit and redraw it
 		const mk = `${S.map.w}x${S.map.h}|${S.map.tiles.join("")}|${JSON.stringify(S.map.props || [])}|${S.scenario?.theme}`;
 		if (S.mapArt && !window.DTMapArt) window.DTMapArt = S.mapArt;   // an online game brings its map textures
@@ -897,12 +899,12 @@
 			if (z.kind === "spiritGuardians") { const p = anim.get(o.id) || o; ctx.fillStyle = "rgba(255,230,140,.10)"; ctx.strokeStyle = "rgba(255,230,140,.5)"; ctx.beginPath(); ctx.arc(X(p.x + o.size / 2), Y(p.y + o.size / 2), (3 + o.size / 2) * s, 0, 7); ctx.fill(); ctx.stroke(); }
 			if (z.point && z.area && !["stinkingCloud", "spiritGuardians"].includes(z.kind)) {
 				const col = {fire: "255,120,40", radiant: "255,235,150", slashing: "210,210,230", piercing: "120,200,90", poison: "150,190,60", cold: "120,170,255", bludgeoning: "120,90,160", lightning: "160,200,255"}[z.type] || "180,160,255";
-				ctx.fillStyle = `rgba(${col},.16)`; ctx.strokeStyle = `rgba(${col},.55)`; ctx.setLineDash([5, 4]);
+				ctx.fillStyle = `rgba(${col},.08)`; ctx.strokeStyle = `rgba(${col},.4)`; ctx.setLineDash([5, 4]);
 				if (z.area.shape === "cube") { const n = z.area.size / 5; ctx.fillRect(X(z.point.x), Y(z.point.y), n * s, n * s); ctx.strokeRect(X(z.point.x), Y(z.point.y), n * s, n * s); }
 				else { ctx.beginPath(); ctx.arc(X(z.point.x + .5), Y(z.point.y + .5), (z.area.size / 5 + .5) * s, 0, 7); ctx.fill(); ctx.stroke(); }
 				ctx.setLineDash([]);
 			}
-			if (z.kind === "stinkingCloud" && z.point) { for (let i = 0; i < 14; i++) { const a = i / 14 * 7; const rr = (z.area.size / 5) * s * (.4 + .5 * rand(i, 3)); ctx.fillStyle = "rgba(150,190,60,.13)"; ctx.beginPath(); ctx.arc(X(z.point.x + .5) + Math.cos(a) * rr * .6, Y(z.point.y + .5) + Math.sin(a) * rr * .6, rr * .55, 0, 7); ctx.fill(); } }
+			if (z.kind === "stinkingCloud" && z.point) { ctx.fillStyle = "rgba(150,190,60,.10)"; ctx.beginPath(); ctx.arc(X(z.point.x + .5), Y(z.point.y + .5), (z.area.size / 5 + .5) * s, 0, 7); ctx.fill(); }
 		}
 		// vision: squares the viewer's characters can't see are darker (never black)
 		const vis = visibleCells();
@@ -1010,36 +1012,9 @@
 			if (k > 1) { fxq.splice(i, 1); continue; }
 			active = true;
 			const a = f.from ? posOf(f.from) : null; const b = f.to ? posOf(f.to) : null;
+			// particles (fx.js): started once, when the effect's turn in the queue comes
+			if (!f.started && f.type !== "teleport") { f.started = true; const d = window.DTFx ? DTFx.start(f, a, b, f.t0) : 0; if (d > f.dur) f.dur = d; }
 			ctx.save(); ctx.globalCompositeOperation = "lighter";
-			if ((f.type === "bolt" || f.type === "arrow") && a && b) {
-				const p = Math.min(1, k * 1.25); const x = a[0] + (b[0] - a[0]) * p; const y = a[1] + (b[1] - a[1]) * p;
-				if (f.type === "arrow") { const ang = Math.atan2(b[1] - a[1], b[0] - a[0]); ctx.strokeStyle = "#f2e6cf"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(x) - Math.cos(ang) * s * .35, Y(y) - Math.sin(ang) * s * .35); ctx.lineTo(X(x), Y(y)); ctx.stroke(); }
-				else if (f.dmg === "lightning") { ctx.strokeStyle = f.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(X(a[0]), Y(a[1])); for (let j = 1; j <= 8; j++) { const q = Math.min(p, j / 8); ctx.lineTo(X(a[0] + (b[0] - a[0]) * q) + (rand(j, now | 0) - .5) * s * .5, Y(a[1] + (b[1] - a[1]) * q) + (rand(now | 0, j) - .5) * s * .5); } ctx.stroke(); }
-				else { for (let j = 0; j < 10; j++) { const q = Math.max(0, p - j * .035); const tx = a[0] + (b[0] - a[0]) * q; const ty = a[1] + (b[1] - a[1]) * q; ctx.fillStyle = f.color; ctx.globalAlpha = (1 - j / 10) * .8; ctx.beginPath(); ctx.arc(X(tx), Y(ty), s * (.16 - j * .012), 0, 7); ctx.fill(); } }
-				if (p >= 1 && f.hit !== false) { const e = (k - .8) / .2; ctx.globalAlpha = 1 - e; ctx.fillStyle = f.color; ctx.beginPath(); ctx.arc(X(b[0]), Y(b[1]), s * (.3 + e * .5), 0, 7); ctx.fill(); }
-			}
-			if ((f.type === "slash" || f.type === "touch") && b) {
-				ctx.strokeStyle = f.type === "touch" ? f.color : "#fff3d6"; ctx.lineWidth = Math.max(2, s * .08); ctx.globalAlpha = 1 - k;
-				ctx.beginPath(); ctx.arc(X(b[0]), Y(b[1]), s * b[2] * .55, -2.2 + k * 2.5, -1.2 + k * 2.5); ctx.stroke();
-				if (f.hit === false) { ctx.globalAlpha = .6 * (1 - k); }
-			}
-			if (f.type === "area" && f.area && f.point) {
-				const sz = f.area.size / 5; ctx.globalAlpha = (1 - k) * .75; ctx.fillStyle = f.color;
-				const grow = Math.min(1, k * 2.2);
-				if (f.area.shape === "sphere" || f.area.shape === "cylinder") { const c = f.area.self && a ? a : [f.point.x + .5, f.point.y + .5]; const g2 = ctx.createRadialGradient(X(c[0]), Y(c[1]), 0, X(c[0]), Y(c[1]), sz * s * grow + 1); g2.addColorStop(0, "#fff"); g2.addColorStop(.35, f.color); g2.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g2; ctx.beginPath(); ctx.arc(X(c[0]), Y(c[1]), sz * s * grow + 1, 0, 7); ctx.fill(); }
-				else if (f.area.shape === "cube") { const ox = f.area.self && a ? a[0] - sz / 2 : f.point.x; const oy = f.area.self && a ? a[1] - sz / 2 : f.point.y; ctx.fillRect(X(ox), Y(oy), sz * s, sz * s * grow); }
-				else if (a) {
-					const ang = Math.atan2(f.point.y + .5 - a[1], f.point.x + .5 - a[0]); const L = sz * s * grow;
-					ctx.beginPath(); ctx.moveTo(X(a[0]), Y(a[1]));
-					if (f.area.shape === "cone") { ctx.arc(X(a[0]), Y(a[1]), L, ang - .46, ang + .46); }
-					else { const w = (f.area.width || 5) / 10 * s; ctx.lineTo(X(a[0]) + Math.cos(ang + 1.57) * w, Y(a[1]) + Math.sin(ang + 1.57) * w); ctx.lineTo(X(a[0]) + Math.cos(ang) * L + Math.cos(ang + 1.57) * w, Y(a[1]) + Math.sin(ang) * L + Math.sin(ang + 1.57) * w); ctx.lineTo(X(a[0]) + Math.cos(ang) * L - Math.cos(ang + 1.57) * w, Y(a[1]) + Math.sin(ang) * L - Math.sin(ang + 1.57) * w); ctx.lineTo(X(a[0]) - Math.cos(ang + 1.57) * w, Y(a[1]) - Math.sin(ang + 1.57) * w); }
-					ctx.closePath(); ctx.fill();
-				}
-			}
-			if ((f.type === "heal" || f.type === "summon") && b) { for (let j = 0; j < 12; j++) { const ang = j / 12 * 6.28; const rr = s * b[2] * (.3 + .3 * rand(j, 2)); ctx.globalAlpha = 1 - k; ctx.fillStyle = f.type === "heal" ? FXC.heal : "#ffe9a8"; ctx.beginPath(); ctx.arc(X(b[0]) + Math.cos(ang) * rr, Y(b[1]) + Math.sin(ang) * rr - k * s * .9, s * .07, 0, 7); ctx.fill(); } }
-			if (f.type === "cast" && a) { ctx.globalAlpha = (1 - k) * .8; ctx.strokeStyle = f.color; ctx.lineWidth = 2; for (let j = 0; j < 2; j++) { ctx.beginPath(); ctx.arc(X(a[0]), Y(a[1]), s * a[2] * (.55 + k * .5 + j * .15), now / 300 + j, now / 300 + j + 4.5); ctx.stroke(); } }
-			if (f.type === "shield" && b) { ctx.globalAlpha = (1 - k) * .9; ctx.strokeStyle = "#9fd0ff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(X(b[0]), Y(b[1]), s * b[2] * .62, 0, 7); ctx.stroke(); }
-			if (f.type === "cond" && b) { ctx.globalAlpha = (1 - k) * .7; ctx.strokeStyle = "#e6c06b"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(b[0]), Y(b[1]), s * b[2] * (.4 + k * .4), 0, 7); ctx.stroke(); }
 			if (f.type === "teleport" && f.a && f.b) {
 				// silvery mist: swirls in where the creature vanishes, then bursts where it reappears
 				const sz = (b?.[2] || 1);
@@ -1060,6 +1035,7 @@
 			}
 			ctx.restore();
 		}
+		if (window.DTFx && DTFx.draw(ctx, now, view, (S.zones || []).filter(z => z.point || z.kind === "spiritGuardians"), posOf)) active = true;
 		return active;
 	}
 
@@ -1274,9 +1250,9 @@
 		}
 		const name = h("input", {maxlength: 30, placeholder: "Your name", value: store.get("name") || ""});
 		const go = e => { e?.preventDefault(); const n = name.value.trim(); if (!n) { name.focus(); return; } store.set("name", n); connect(ONLINE.id, "player", null, n); };
-		box.replaceChildren(h("div", {class: "landing__head"}, h("div", {class: "brand"}, h("div", {class: "brand__logo"}, "DT"), h("div", {class: "brand__name"}, "D&D Tactics"))),
+		box.replaceChildren(h("div", {class: "title__in"}, h("img", {class: "title__logo", src: "logo.svg", alt: ""}), h("h1", {class: "title__name"}, "Behold")),
 			h("form", {class: "camp", style: "max-width:520px;margin:0 auto", on: {submit: go}},
-				h("div", {class: "note"}, "ONLINE GAME"), h("h1", null, info.title || "D&D Tactics"),
+				h("div", {class: "note"}, "ONLINE GAME"), h("h1", null, info.title || "Behold"),
 				h("p", {class: "muted", style: "margin:0"}, info.phase === "combat" ? `Fight in progress · round ${info.round}` : info.phase === "ended" ? "The fight is over" : "The DM is getting the fight ready"),
 				h("label", {class: "field", style: "margin-top:10px"}, h("span", null, "What should the table call you?"), name),
 				h("button", {class: "bigbtn bigbtn--blue", type: "submit"}, "Join the game →"),
@@ -1295,9 +1271,9 @@
 	else if (PLAY) {
 		// the players' page opened without a game link
 		document.querySelector("#lobby .landing__in").replaceChildren(h("div", {class: "camp", style: "max-width:520px;margin:0 auto;text-align:center;align-items:center"},
-			h("h1", null, "D&D Tactics · online games"),
+			h("h1", null, "Behold · online games"),
 			h("p", {class: "muted"}, "Open the link your Dungeon Master sent you to join the game."),
-			h("a", {class: "bigbtn bigbtn--ghost", href: "../"}, "About D&D Tactics")));
+			h("a", {class: "bigbtn bigbtn--ghost", href: "../"}, "About Behold")));
 	}
 	// reopening the DM link (or coming from the Dungeons page) goes straight into the game
 	else if (params.get("room") && params.get("dm")) connect(params.get("room"), "dm", params.get("dm"), "DM");

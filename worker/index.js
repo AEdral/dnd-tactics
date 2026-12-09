@@ -1,4 +1,4 @@
-/* D&D Tactics — online session server (Cloudflare Worker + Durable Objects).
+/* Behold — online session server (Cloudflare Worker + Durable Objects).
  *
  * The DM's app builds a fight (map, creatures, heroes) and opens a session here; the players' browsers connect to it
  * with a link. Each session is one Durable Object: it keeps the game state while the session lives, runs the rules
@@ -15,6 +15,13 @@
  *   GET    /s/<id>/img/<hash>       the picture
  *   POST   /s/<id>/invite           → {invite}: a new player link; the players in the game are sent out (x-dm-key)
  *   DELETE /s/<id>                  ends the session                                 (x-dm-key)
+ *
+ * Who may open sessions (optional): with the secret CREATE_KEY only DM apps that know it; with ACCESS = "approval"
+ * other DMs ask for access and the owner of the server says yes or no from an e-mail:
+ *   POST   /api/access/request      {name, contact, note}  → {id, poll}   an e-mail goes to OWNER_EMAIL (via Resend)
+ *   GET    /api/access/status?id=&poll=                    → {status, key}   the key arrives once the owner said yes
+ *   GET    /api/access/decide?id=&do=approve|deny&sig=     the links in the e-mail (signed with ADMIN_KEY)
+ *   GET    /api/access/list   (header x-admin-key)          requests and keys;   POST /api/access/revoke {key}
  */
 import SESSION from "../lib/session.js";
 import E from "../lib/engine.js";
@@ -39,9 +46,23 @@ export default {
 	async fetch (req, env) {
 		const url = new URL(req.url);
 		if (req.method === "OPTIONS") return new Response(null, {status: 204, headers: CORS});
-		if (url.pathname === "/" || url.pathname === "/health") return json(200, {ok: true, service: "dnd-tactics-sessions"});
+		if (url.pathname === "/" || url.pathname === "/health") {
+			// what is configured for access requests (never the values): to see at a glance why an e-mail doesn't arrive
+			const access = {mode: env.ACCESS === "approval" ? "approval" : env.CREATE_KEY ? "key" : "open", registry: !!env.REGISTRY,
+				adminKey: !!env.ADMIN_KEY, ownerEmail: !!env.OWNER_EMAIL, resendKey: !!env.RESEND_API_KEY};
+			access.mail = access.registry && access.adminKey && access.ownerEmail && access.resendKey;
+			return json(200, {ok: true, service: "dnd-tactics-sessions", access});
+		}
+		if (url.pathname.startsWith("/api/access/")) {
+			if (!env.REGISTRY) return json(404, {error: "This server has no access requests"});
+			return env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(new Request(`https://registry${url.pathname}${url.search}`, req));
+		}
 		if (url.pathname === "/api/sessions" && req.method === "POST") {
-			if (env.CREATE_KEY && req.headers.get("x-create-key") !== env.CREATE_KEY) return json(403, {error: "This session server needs its key to open a session (Settings → Online play)"});
+			const key = req.headers.get("x-create-key") || "";
+			const needKey = !!env.CREATE_KEY || env.ACCESS === "approval";
+			let ok = !needKey || (env.CREATE_KEY && key === env.CREATE_KEY);
+			if (!ok && key && env.REGISTRY) ok = (await env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(new Request(`https://registry/check?key=${encodeURIComponent(key)}`))).ok;
+			if (!ok) return json(403, {error: env.ACCESS === "approval" ? "This session server needs the owner's permission: ask for access in Settings → Online play" : "This session server needs its key to open a session (Settings → Online play)"});
 			const id = randomId();
 			const stub = env.SESSIONS.get(env.SESSIONS.idFromName(id));
 			return stub.fetch(new Request(`https://session/${id}/init`, {method: "POST", body: await req.text(), headers: {"content-type": "application/json"}}));
@@ -126,7 +147,7 @@ export class GameSession {
 			try { body = JSON.parse(await req.text()); } catch (e) { return json(400, {error: "Bad JSON"}); }
 			if (!body?.state?.units || !body.state.map) return json(400, {error: "No game state"});
 			const now = Date.now();
-			this.meta = {id, dmKey: randomId(24), invite: randomId(12), title: String(body.title || "D&D Tactics").slice(0, 120), created: now, touched: now, expires: now + this.maxMs, images: 0};
+			this.meta = {id, dmKey: randomId(24), invite: randomId(12), title: String(body.title || "Behold").slice(0, 120), created: now, touched: now, expires: now + this.maxMs, images: 0};
 			this.room = {code: id, st: body.state, players: {}, paused: !!body.paused, history: [], dungeon: body.dungeon || null};
 			await this.ctx.storage.put("meta", this.meta);
 			await this.persist();
@@ -256,5 +277,74 @@ export class GameSession {
 		if (delay == null) return;
 		this.broadcast(); this.persistSoon();
 		if (delay >= 0) this.schedule(delay);
+	}
+}
+
+
+/* ---- who may use this server: requests, the owner's yes or no by e-mail, personal keys ---- */
+const hmac = async (secret, text) => {
+	const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
+	const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(text));
+	return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const page = (title, text) => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title><body style="font-family:system-ui;background:#16120d;color:#eee;display:grid;place-items:center;min-height:90vh"><div style="max-width:420px;padding:24px;border:1px solid #5a4a30;border-radius:14px;background:#221b13"><h2 style="color:#d7a548;margin-top:0">${esc(title)}</h2><p>${text}</p></div>`, {headers: {"content-type": "text/html; charset=utf-8"}});
+
+export class Registry {
+	constructor (ctx, env) { this.ctx = ctx; this.env = env; }
+	async fetch (req) {
+		const url = new URL(req.url); const env = this.env; const st = this.ctx.storage;
+		const reqs = (await st.get("requests")) || {}; const keys = (await st.get("keys")) || {};
+		const save = async () => { await st.put("requests", reqs); await st.put("keys", keys); };
+		if (url.pathname === "/check") return new Response(null, {status: keys[url.searchParams.get("key")] ? 200 : 403});
+		if (url.pathname === "/api/access/request" && req.method === "POST") {
+			let b = {}; try { b = await req.json(); } catch (e) { b = {}; }
+			const name = String(b.name || "").trim().slice(0, 60); if (!name) return json(400, {error: "Your name, please"});
+			const pending = Object.values(reqs).filter(r => r.status === "pending");
+			if (pending.length > 50) return json(429, {error: "Too many requests are waiting: try again later"});
+			const id = randomId(12); const poll = randomId(16);
+			reqs[id] = {id, poll, name, contact: String(b.contact || "").trim().slice(0, 120), note: String(b.note || "").trim().slice(0, 300), at: Date.now(), status: "pending"};
+			await save();
+			this.lastMailError = null;
+			const mailed = await this.mail(reqs[id], url.origin);
+			const missing = ["ADMIN_KEY", "OWNER_EMAIL", "RESEND_API_KEY"].filter(k => !env[k]);
+			return json(200, {id, poll, mailed, why: mailed ? null : missing.length ? `the server is missing: ${missing.join(", ")}` : this.lastMailError});
+		}
+		if (url.pathname === "/api/access/status") {
+			const r = reqs[url.searchParams.get("id")];
+			if (!r || r.poll !== url.searchParams.get("poll")) return json(404, {error: "Unknown request"});
+			return json(200, {status: r.status, key: r.status === "approved" ? r.key : null});
+		}
+		if (url.pathname === "/api/access/decide") {
+			const r = reqs[url.searchParams.get("id")]; const what = url.searchParams.get("do");
+			if (!r || !env.ADMIN_KEY || !["approve", "deny"].includes(what) || url.searchParams.get("sig") !== await hmac(env.ADMIN_KEY, `${r.id}:${what}`)) return page("Link not valid", "This link is not valid (or the request was removed).");
+			if (what === "approve") { if (!r.key) { r.key = `u-${randomId(24)}`; keys[r.key] = {name: r.name, contact: r.contact, at: Date.now(), request: r.id}; } r.status = "approved"; }
+			else { if (r.key) delete keys[r.key]; r.status = "denied"; r.key = null; }
+			await save();
+			return page(what === "approve" ? "Access granted" : "Request refused", what === "approve" ? `<b>${esc(r.name)}</b> can now open online games on your server. Their app connects by itself.` : `<b>${esc(r.name)}</b> will not use your server.`);
+		}
+		// the owner: everything, and revoking a key
+		if (!env.ADMIN_KEY || req.headers.get("x-admin-key") !== env.ADMIN_KEY) return json(403, {error: "Owner only"});
+		if (url.pathname === "/api/access/list") return json(200, {requests: Object.values(reqs).map(({poll, ...r}) => r).sort((a, b) => b.at - a.at), keys});
+		if (url.pathname === "/api/access/revoke" && req.method === "POST") {
+			const {key} = await req.json().catch(() => ({}));
+			if (keys[key]) { const r = reqs[keys[key].request]; if (r) { r.status = "denied"; r.key = null; } delete keys[key]; await save(); }
+			return json(200, {ok: true});
+		}
+		return json(404, {error: "Not found"});
+	}
+	/** the e-mail to the owner, with the two links (Resend: https://resend.com, free; from its test sender to the account's own address) */
+	async mail (r, origin) {
+		const env = this.env;
+		if (!env.RESEND_API_KEY || !env.OWNER_EMAIL || !env.ADMIN_KEY) return false;
+		const link = async what => `${origin}/api/access/decide?id=${r.id}&do=${what}&sig=${await hmac(env.ADMIN_KEY, `${r.id}:${what}`)}`;
+		const yes = await link("approve"); const no = await link("deny");
+		const html = `<p><b>${esc(r.name)}</b>${r.contact ? ` (${esc(r.contact)})` : ""} wants to play online with Behold on your Cloudflare server.</p>${r.note ? `<p>"${esc(r.note)}"</p>` : ""}<p>Do you allow it?</p><p><a href="${yes}" style="background:#2e7d32;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Allow</a> &nbsp; <a href="${no}" style="background:#8a2b22;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Refuse</a></p>`;
+		try {
+			const res = await fetch("https://api.resend.com/emails", {method: "POST", headers: {authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json"},
+				body: JSON.stringify({from: env.MAIL_FROM || "Behold <onboarding@resend.dev>", to: [env.OWNER_EMAIL], subject: `Behold: ${r.name} wants to use your server`, html})});
+			if (!res.ok) this.lastMailError = `Resend answered ${res.status}: ${(await res.text()).slice(0, 200)}`;
+			return res.ok;
+		} catch (e) { this.lastMailError = String(e.message || e); return false; }
 	}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# D&D Tactics: starts the DM's server. For Android (Termux), Linux and macOS; on Windows use start.bat.
+# Behold: starts the DM's server. For Android (Termux), Linux and macOS; on Windows use start.bat.
 #   bash start.sh            (PORT=3001 bash start.sh for another port)
 # On Android: install Termux, then in Termux:  pkg install git && git clone <repo> && cd dnd-tactics && bash start.sh
 cd "$(dirname "$0")" || exit 1
@@ -33,7 +33,7 @@ IP="${LAN_IP:-$(lan_ip | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | grep -v '^
 [ -n "$IP" ] && export LAN_IP="$IP"
 
 echo ""
-echo "  D&D Tactics - DM server"
+echo "  Behold - DM server"
 echo "  On this device:     http://localhost:$PORT"
 if [ -n "$IP" ]; then echo "  Players (same Wi-Fi or this phone's hotspot): http://$IP:$PORT"
 else echo "  Players on the same Wi-Fi: http://<this phone's IP>:$PORT (Settings > Wi-Fi > network details)"; fi

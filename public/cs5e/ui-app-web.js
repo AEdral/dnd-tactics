@@ -1,5 +1,5 @@
 /* App shell: "My Characters" drawer, full-screen builder/sheet, saving.
- * D&D Tactics version: the list is the page itself, characters are saved on the game server, each can have a top-down token. */
+ * Behold version: the list is the page itself, characters are saved on the game server, each can have a top-down token. */
 (function () {
 	const CS = globalThis.CS5E;
 	const {h} = CS;
