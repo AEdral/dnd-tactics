@@ -290,7 +290,7 @@ const server = http.createServer(async (req, res) => {
 			try {
 				// the request goes out with this DM's account: their user name and e-mail
 				if (req.method === "DELETE") { const cur = ONLINE.settings(); ONLINE.saveSettings({...cur, request: null}); return json(200, {ok: true}); }
-				if (req.method === "POST") { const b = JSON.parse(await body(10000) || "{}"); return json(200, await ONLINE.requestAccess({name: user, contact: AUTH.emailOf(user), note: b.note || ""})); }
+				if (req.method === "POST") { const b = JSON.parse(await body(10000) || "{}"); return json(200, await ONLINE.requestAccess({server: b.server, name: user, contact: AUTH.emailOf(user), note: b.note || ""})); }
 				return json(200, await ONLINE.accessStatus());
 			} catch (e) { return json(400, {error: e.message}); }
 		}

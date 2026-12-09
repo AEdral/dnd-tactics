@@ -69,7 +69,11 @@ Players don't need to be on your network: the DM's app sends a fight to a small 
 plan) and the players open a link to the players' page on GitHub Pages, from any computer or phone. The session
 server keeps only the game in progress and deletes it when the DM ends the session (or after 6 hours unused); the
 party's status goes back into the campaign on the DM's computer. On the campaign board, **Online** plays a fight online,
-▷ on your own server. Setup (Cloudflare account, two GitHub secrets, one setting in the DM home) and details:
+▷ on your own server.
+
+Which server: ask for access to someone's server (the list is in `servers.json`, the first one is the default; any
+other address can be written), or create your own, free, from the app in two clicks, from a terminal or with GitHub
+releases. The step-by-step guide, letting other DMs ask for access by e-mail and managing who has access:
 **[docs/online.md](docs/online.md)**.
 
 ## DM from an Android phone
@@ -301,7 +305,7 @@ and any error.
 The start page is a title screen (one of four living scenes at random: the brazier, the deep forest, the endless
 dunes, the Underdark) with the DM's login only: players never need an account, they come with a link.
 - **Dungeon Master** — *Create a DM account* (a user name, an e-mail and a password of at least 6 characters), then *Enter*.
-  The e-mail is the one used when you ask for access to a session server (*Online play → Play on AEdral's server*). Accounts
+  The e-mail is the one used when you ask for access to a session server (*Online play → Play on someone's server*). Accounts
   are kept in `library/accounts.json` (passwords as scrypt hashes; a login lasts 30 days on that device). Every DM has the
   **DM home**: campaigns, characters, maps and quick battles. Campaigns and maps belong to the DM who made them (other DMs
   don't see them); the examples are shared by every DM; characters are shared by everybody. Only a DM can change maps and
@@ -358,8 +362,8 @@ to make your own starting set. In a map, each row of `tiles` is a line of square
 `.` floor, `,` dirt, `=` wooden floor, `#` wall, `D` door, `~` shallow water, `W` deep water, `r` rubble, `x` brush,
 `s` stairs, `T` tree, `p` pillar/boulder, `c` crate/coffin/low wall; `partySpawns` are the squares where the heroes start.
 
-**Online play** (*Online play…* in the DM's menu): ask for access to the author's server (he gets an e-mail and says
-yes or no), or create your own free server on Cloudflare in a few clicks. The whole process, the owner's setup of the
+**Online play** (*Online play…* in the DM's menu): ask for access to a session server (the first of `servers.json` by
+default, or any address: its owner gets an e-mail and says yes or no), or create your own free server on Cloudflare in a few clicks. The whole process, the owner's setup of the
 e-mail approval and what to do when the e-mail doesn't arrive are in [docs/online.md](docs/online.md).
 
 **Effects**: spells and attacks are drawn with particles (projectiles with trails, explosions that fill the area, cones and
