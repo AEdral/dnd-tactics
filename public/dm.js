@@ -257,6 +257,7 @@
 			}
 		}
 		// 2. your own server, made for you with your Cloudflare account
+		let lastOwn = null;
 		async function drawOwn (start = false) {
 			if (closed) return;
 			const j = await fetch("/api/online/deploy", start ? {method: "POST"} : {}).then(r => r.json()).catch(() => ({state: "error", step: "No answer from the app"}));
@@ -270,7 +271,9 @@
 				j.state === "running" || j.state === "error" ? h("pre", {class: "log"}, (j.log || []).slice(-8).join("\n")) : null,
 				j.state === "running" ? null : h("button", {class: "bigbtn bigbtn--sm", type: "button", on: {click: () => drawOwn(true)}}, j.state === "done" ? "Publish again (update)" : "Create my server"));
 			if (j.state === "running") timer = setTimeout(() => drawOwn(), 1500);
-			if (j.state === "done") srv.value = j.url;
+			// the address and the key the publishing saved (so that Save keeps them)
+			if (j.state === "done") { const c2 = await fetch("/api/settings/online").then(r => r.json()).catch(() => null); if (c2) { srv.value = c2.server || j.url; key.value = c2.createKey || ""; } if (start || j.state !== lastOwn) drawAccess(); }
+			lastOwn = j.state;
 		}
 		dialog("Online play", [
 			h("p", {class: "note", style: {margin: 0}}, "Online games run on a session server (Cloudflare, free) and the players join from a web page: nothing to install for them."),

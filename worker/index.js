@@ -43,6 +43,17 @@ const json = (status, obj, headers = {}) => new Response(JSON.stringify(obj), {s
 const randomId = (n = 10) => { const a = crypto.getRandomValues(new Uint8Array(n)); return [...a].map(b => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join(""); };
 const okId = id => /^[a-z0-9]{6,32}$/.test(id || "");
 
+/** may this key open sessions? CREATE_KEY, the owner's apps (secrets OWNER_KEY_<name>, set by "Create my server"),
+ *  or a key the owner allowed by e-mail; with no key needed (an open server) anyone may */
+async function keyOk (env, key) {
+	if (!env.CREATE_KEY && env.ACCESS !== "approval") return true;
+	if (!key) return false;
+	if (env.CREATE_KEY && key === env.CREATE_KEY) return true;
+	for (const [k, v] of Object.entries(env)) if (k.startsWith("OWNER_KEY_") && typeof v === "string" && v && v === key) return true;
+	if (env.REGISTRY) return (await env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(new Request(`https://registry/check?key=${encodeURIComponent(key)}`))).ok;
+	return false;
+}
+
 export default {
 	async fetch (req, env) {
 		const url = new URL(req.url);
@@ -57,10 +68,7 @@ export default {
 		// does this key open sessions here? (the DM's app checks its key: header x-create-key)
 		if (url.pathname === "/api/key-check") {
 			const key = req.headers.get("x-create-key") || "";
-			const needKey = !!env.CREATE_KEY || env.ACCESS === "approval";
-			let ok = !needKey || (env.CREATE_KEY && key === env.CREATE_KEY);
-			if (!ok && key && env.REGISTRY) ok = (await env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(new Request(`https://registry/check?key=${encodeURIComponent(key)}`))).ok;
-			return json(200, {ok: !!ok, needKey});
+			return json(200, {ok: await keyOk(env, key), needKey: !!env.CREATE_KEY || env.ACCESS === "approval"});
 		}
 		if (url.pathname.startsWith("/api/access/")) {
 			if (!env.REGISTRY) return json(404, {error: "This server has no access requests"});
@@ -69,10 +77,7 @@ export default {
 			return env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(fwd);
 		}
 		if (url.pathname === "/api/sessions" && req.method === "POST") {
-			const key = req.headers.get("x-create-key") || "";
-			const needKey = !!env.CREATE_KEY || env.ACCESS === "approval";
-			let ok = !needKey || (env.CREATE_KEY && key === env.CREATE_KEY);
-			if (!ok && key && env.REGISTRY) ok = (await env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(new Request(`https://registry/check?key=${encodeURIComponent(key)}`))).ok;
+			const ok = await keyOk(env, req.headers.get("x-create-key") || "");
 			if (!ok) return json(403, {error: env.ACCESS === "approval" ? "This session server needs the owner's permission: ask for access in Settings → Online play" : "This session server needs its key to open a session (Settings → Online play)"});
 			const id = randomId();
 			const stub = env.SESSIONS.get(env.SESSIONS.idFromName(id));

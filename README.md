@@ -310,7 +310,8 @@ and any error.
 
 The start page is a title screen (a living scene: the brazier, the deep forest, the endless dunes, the Underdark)
 with the DM's login only: players never need an account, they come with a link. **Background** at the bottom changes the
-scene: Random (a new one at every page), one of the four, or Off; the choice is remembered in that browser and the same
+scene (one of the four, or Off). The first visit draws one at random, then it stays on every page and every visit
+until you change it; the choice is remembered in that browser and the same
 backdrop stays, dimmed, behind the DM home and the campaign board.
 - **Dungeon Master** — *Create a DM account* (a user name, an e-mail and a password of at least 6 characters), then *Enter*.
   The e-mail is the one used when you ask for access to a session server (*Online play → Play on someone's server*). Accounts

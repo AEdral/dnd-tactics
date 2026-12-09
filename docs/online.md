@@ -67,6 +67,11 @@ A session server is the code in `worker/`, published on your Cloudflare account.
 2. A browser window opens: log in to Cloudflare, or create a free account there (confirm the e-mail).
 3. The app publishes the server and saves its address: your online games now use it. Done.
 
+*Publish again (update)* does the same with the new code. If your server asks for a key (`ACCESS = approval` or a
+`CREATE_KEY`) and this app has none that works, the app gives itself an owner key of its own: a secret
+`OWNER_KEY_<COMPUTER NAME>` on the server, which does not touch `CREATE_KEY` or the keys of the other DMs. Each
+computer you publish from gets its own; delete that secret in the Cloudflare dashboard to take one back.
+
 Needs internet and Node's `npx` (it comes with Node). If Cloudflare says your account has no `workers.dev` address
 yet: open *Workers & Pages* in the dashboard once (it makes one, e.g. `<you>.workers.dev`) and press the button again.
 

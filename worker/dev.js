@@ -56,6 +56,7 @@ const env = {
 	ADMIN_KEY: process.env.ADMIN_KEY || "",
 	OWNER_EMAIL: process.env.OWNER_EMAIL || "",
 	RESEND_API_KEY: process.env.RESEND_API_KEY || "",
+	...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("OWNER_KEY_"))),
 	REGISTRY: {idFromName: n => n, get: () => ({fetch: req => { if (!registry) { registry = new Registry({storage: storageFor(() => {})}, env); } return registry.fetch(req); }})},
 	SESSIONS: {
 		idFromName: name => name,

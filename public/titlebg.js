@@ -1,4 +1,4 @@
-/* The title screen's living backdrop: one of four scenes, chosen at random at every visit.
+/* The title screen's living backdrop: one of four scenes, chosen at random at the first visit and kept until the DM changes it.
  *   brazier  — a brazier burning in the dark: flames, smoke and sparks are particles of the spells' engine (fx.js)
  *   forest   — a forest at night: layers of trunks, mist, fireflies
  *   desert   — dunes under a dusk sky, a huge moon, sand blowing in the wind
@@ -8,6 +8,9 @@
 	"use strict";
 	const R = (a = 0, b = 1) => a + Math.random() * (b - a);
 	const pick = a => a[Math.floor(Math.random() * a.length)];
+	const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+	const rgba = (c, a) => `rgba(${hex(c).join(",")},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
+	const mix = (c1, c2, q) => "#" + hex(c1).map((v, i) => Math.round(v + (hex(c2)[i] - v) * q).toString(16).padStart(2, "0")).join("");
 	const glow = new Map();
 	function dot (color) {
 		if (glow.has(color)) return glow.get(color);
@@ -143,25 +146,81 @@
 		underdark: {
 			name: "The Underdark",
 			init (w, h) {
-				return {top: ridge(2.2, 18, h * .08), tips: Array.from({length: 22}, () => ({x: R(0, w), len: R(h * .08, h * .3), wd: R(10, 34)})),
-					shrooms: Array.from({length: 18}, () => ({x: R(0, w), y: R(h * .86, h * .96), r: R(12, 34), c: Math.random() < .5 ? "#6ff7ff" : Math.random() < .5 ? "#b583ff" : "#7dffb0", ph: R(0, 6)})),
-					spores: Array.from({length: 90}, () => ({x: R(0, w), y: R(0, h), vy: R(-14, -4), ph: R(0, 6), c: Math.random() < .5 ? "#8ffcff" : "#c9a5ff"}))};
+				const floor = x => h * .93 + Math.sin(x / w * 20 * 1.7) * 12;
+				// clusters of glowing mushrooms, bigger towards the sides (the menu stays clear in the middle)
+				const cols = ["#5ff2ff", "#b583ff", "#7dffb0", "#ff7ad9"];
+				const shrooms = [];
+				const k = Math.max(5, Math.round(w / 190));
+				for (let c = 0; c < k; c++) {
+					const cx = (c + R(.2, .8)) / k * w; const side = Math.min(1, Math.abs(cx / w - .5) * 2.4);
+					const col = pick(cols); const n = Math.round(R(2, 5) + side * 2);
+					for (let i = 0; i < n; i++) {
+						const x = cx + R(-1, 1) * (30 + side * 40); const big = i === 0 ? 1 : R(.35, .8);
+						const r = (14 + side * 26) * big * Math.min(1.2, w / 1300 + .4);
+						shrooms.push({x, y: floor(x) + R(-2, 6), r, ch: r * R(.45, .75), sh: r * R(.9, 1.7), lean: R(-.35, .35) * r, c: Math.random() < .8 ? col : pick(cols), ph: R(0, 6),
+							spots: Array.from({length: Math.round(R(2, 5))}, () => ({a: R(-.75, .75), q: R(.25, .75), s: R(.06, .12)}))});
+					}
+				}
+				shrooms.sort((p, q) => p.y - q.y);
+				const fx = window.DTFx && DTFx.pool ? DTFx.pool(900) : null;
+				return {floor, shrooms, fx, top: ridge(2.2, 18, h * .08), tips: Array.from({length: 22}, () => ({x: R(0, w), len: R(h * .08, h * .3), wd: R(10, 34)})),
+					spores: Array.from({length: fx ? 40 : 90}, () => ({x: R(0, w), y: R(0, h), vy: R(-14, -4), ph: R(0, 6), c: Math.random() < .5 ? "#8ffcff" : "#c9a5ff"}))};
+			},
+			/** one mushroom: a leaning stem lit from the cap, gills underneath, a domed cap glowing from inside, pale spots */
+			shroom (g, m, t) {
+				const pulse = .82 + .18 * Math.sin(t * 1.3 + m.ph);
+				const tx = m.x + m.lean, ty = m.y - m.sh;     // top of the stem, under the cap
+				// glow around the cap
+				g.globalCompositeOperation = "lighter"; g.globalAlpha = .2 * pulse;
+				g.drawImage(dot(m.c), tx - m.r * 3, ty - m.ch - m.r * 2.2, m.r * 6, m.r * 5);
+				g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
+				// stem
+				const sw = m.r * .22;
+				const sg = g.createLinearGradient(0, m.y, 0, ty); sg.addColorStop(0, "#120c1e"); sg.addColorStop(.6, rgba(m.c, .35)); sg.addColorStop(1, rgba(mix(m.c, "#ffffff", .5), .85));
+				g.fillStyle = sg; g.beginPath();
+				g.moveTo(m.x - sw * 1.3, m.y); g.quadraticCurveTo(m.x - sw + m.lean * .3, m.y - m.sh * .5, tx - sw * .8, ty);
+				g.lineTo(tx + sw * .8, ty); g.quadraticCurveTo(m.x + sw + m.lean * .3, m.y - m.sh * .5, m.x + sw * 1.3, m.y); g.closePath(); g.fill();
+				// gills: the dark underside with fine lit lines
+				g.fillStyle = rgba(mix(m.c, "#000000", .55), .95); g.beginPath(); g.ellipse(tx, ty, m.r * .95, m.r * .2, 0, 0, Math.PI * 2); g.fill();
+				g.strokeStyle = rgba(m.c, .45 * pulse); g.lineWidth = Math.max(.6, m.r * .02); g.beginPath();
+				for (let i = -6; i <= 6; i++) { const q = i / 6.5; g.moveTo(tx + q * m.r * .25, ty + m.r * .05); g.lineTo(tx + q * m.r * .92, ty + Math.sqrt(1 - q * q) * m.r * .05); }
+				g.stroke();
+				// cap: a dome lit from inside, brighter at the top, a glowing rim
+				const cg = g.createRadialGradient(tx - m.r * .25, ty - m.ch * .9, 0, tx, ty - m.ch * .4, m.r * 1.15);
+				cg.addColorStop(0, rgba(mix(m.c, "#ffffff", .65), .95 * pulse + .05)); cg.addColorStop(.45, rgba(m.c, .9)); cg.addColorStop(1, rgba(mix(m.c, "#000000", .5), .95));
+				g.fillStyle = cg; g.beginPath(); g.moveTo(tx - m.r, ty);
+				g.bezierCurveTo(tx - m.r * 1.02, ty - m.ch * 1.35, tx + m.r * 1.02, ty - m.ch * 1.35, tx + m.r, ty);
+				g.quadraticCurveTo(tx, ty + m.r * .14, tx - m.r, ty); g.fill();
+				g.globalCompositeOperation = "lighter";
+				g.strokeStyle = rgba(m.c, .5 * pulse); g.lineWidth = Math.max(1, m.r * .05); g.beginPath(); g.moveTo(tx - m.r, ty); g.quadraticCurveTo(tx, ty + m.r * .14, tx + m.r, ty); g.stroke();
+				// spots on the cap
+				g.fillStyle = rgba("#ffffff", .35 * pulse);
+				for (const sp of m.spots) { const x = tx + sp.a * m.r * .8; const y = ty - m.ch * (sp.q + .2 * (1 - Math.abs(sp.a))); g.beginPath(); g.ellipse(x, y, m.r * sp.s, m.r * sp.s * .6, sp.a * .5, 0, Math.PI * 2); g.fill(); }
+				g.globalCompositeOperation = "source-over";
 			},
 			draw (g, w, h, t, s) {
-				const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, "#030206"); bg.addColorStop(.6, "#0c0718"); bg.addColorStop(1, "#05030a"); g.fillStyle = bg; g.fillRect(0, 0, w, h);
-				// glow pools of the mushrooms
-				for (const m of s.shrooms) { const a = .18 + .08 * Math.sin(t * 1.2 + m.ph); const r = g.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r * 7); r.addColorStop(0, m.c + Math.round(a * 255).toString(16).padStart(2, "0")); r.addColorStop(1, m.c + "00"); g.fillStyle = r; g.fillRect(m.x - m.r * 7, m.y - m.r * 7, m.r * 14, m.r * 14); }
+				const now = t * 1000;
+				const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, "#030206"); bg.addColorStop(.6, "#0b0716"); bg.addColorStop(1, "#05030a"); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+				// the mushrooms light the cave around them
+				g.globalCompositeOperation = "lighter";
+				for (const m of s.shrooms) if (m.r > 20) { g.globalAlpha = .055 + .025 * Math.sin(t * 1.3 + m.ph); g.drawImage(dot(m.c), m.x - m.r * 9, m.y - m.sh - m.r * 7, m.r * 18, m.r * 12); }
+				g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
 				// ceiling and stalactites
 				const rock = g.createLinearGradient(0, 0, 0, h * .35); rock.addColorStop(0, "#0a0614"); rock.addColorStop(1, "#1d1233");
 				g.fillStyle = rock; g.strokeStyle = "rgba(150,110,255,.25)"; g.lineWidth = 1.5;
 				g.beginPath(); g.moveTo(0, 0); s.top.forEach((v, i) => g.lineTo(i * w / (s.top.length - 1), h * .06 + v)); g.lineTo(w, 0); g.fill();
 				for (const tp of s.tips) { g.beginPath(); g.moveTo(tp.x - tp.wd / 2, 0); g.lineTo(tp.x, tp.len); g.lineTo(tp.x + tp.wd / 2, 0); g.fill(); g.stroke(); }
+				// floor, with the mushrooms' light on it
 				g.fillStyle = "#0d0818";
-				// floor
-				g.beginPath(); g.moveTo(0, h); for (let i = 0; i <= 20; i++) g.lineTo(i * w / 20, h * .93 + Math.sin(i * 1.7) * 12); g.lineTo(w, h); g.fill();
-				for (const m of s.shrooms) { g.fillStyle = m.c; g.globalAlpha = .75 + .2 * Math.sin(t * 1.2 + m.ph); g.beginPath(); g.ellipse(m.x, m.y, m.r, m.r * .55, 0, Math.PI, 0); g.fill(); g.globalAlpha = .5; g.fillRect(m.x - m.r * .12, m.y, m.r * .24, m.r * .7); }
-				g.globalAlpha = 1; g.globalCompositeOperation = "lighter";
-				for (const p of s.spores) { p.y += p.vy * s.dt; p.x += Math.sin(t * .7 + p.ph) * .3; if (p.y < -10) { p.y = h + 10; p.x = R(0, w); } g.globalAlpha = .5 + .4 * Math.sin(t * 2 + p.ph); g.drawImage(dot(p.c), p.x - 5, p.y - 5, 10, 10); }
+				g.beginPath(); g.moveTo(0, h); for (let i = 0; i <= 40; i++) g.lineTo(i * w / 40, s.floor(i * w / 40)); g.lineTo(w, h); g.fill();
+				for (const m of s.shrooms) this.shroom(g, m, t);
+				// spores: drifting in the dark, and puffed out by the caps (particles of the spells' engine)
+				if (s.fx) {
+					for (const m of s.shrooms) if (Math.random() < s.dt * m.r / 40) s.fx.add({x: m.x + m.lean + R(-.6, .6) * m.r, y: m.y - m.sh - m.ch * .6, t: now, vx: R(-6, 6), vy: -R(8, 22), grav: -R(1, 4), drag: .2, life: R(3500, 7000), size: R(1.5, 3.2), size2: .8, alpha: .9, color: mix(m.c, "#ffffff", .3), wob: R(.6, 1.6), wobA: R(6, 18), ph: R(0, 6), fadeIn: .2});
+					s.fx.draw(g, now);
+				}
+				g.globalCompositeOperation = "lighter";
+				for (const p of s.spores) { p.y += p.vy * s.dt; p.x += Math.sin(t * .7 + p.ph) * .3; if (p.y < -10) { p.y = h + 10; p.x = R(0, w); } g.globalAlpha = .4 + .35 * Math.sin(t * 2 + p.ph); g.drawImage(dot(p.c), p.x - 4, p.y - 4, 8, 8); }
 				g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
 			},
 		},
@@ -185,21 +244,22 @@
 		return {key, name: sc.name, stop: () => { cancelAnimationFrame(raf); removeEventListener("resize", size); g.clearRect(0, 0, w, h); }};
 	}
 
-	/* the backdrop the DM chose (remembered in this browser): "random" (a new scene at every page), a scene, or "off".
-	 * control(canvas) runs it on a canvas; next() goes to the following choice: Random, the four scenes, Off. */
+	/* the backdrop of this browser: a scene drawn at random the first time, then kept (on every page and every visit)
+	 * until the DM changes it; "off" too. control(canvas) runs it on a canvas; next() goes to the following one. */
 	const PREF = "dndt:scene";
-	const getPref = () => { try { return JSON.parse(localStorage.getItem(PREF)) || "random"; } catch (e) { return "random"; } };
+	const getPref = () => { try { return JSON.parse(localStorage.getItem(PREF)); } catch (e) { return null; } };
 	const setPref = v => { try { localStorage.setItem(PREF, JSON.stringify(v)); } catch (e) { /* private mode */ } };
 	function control (canvas, force) {
-		const order = ["random", ...Object.keys(SCENES), "off"];
-		let choice = SCENES[force] ? force : getPref(); if (!order.includes(choice)) choice = "random";
+		const order = [...Object.keys(SCENES), "off"];
+		let choice = SCENES[force] ? force : getPref();
+		if (!order.includes(choice)) { choice = pick(Object.keys(SCENES)); setPref(choice); }
 		let run = null; const subs = [];
-		const label = () => choice === "off" ? "Off" : choice === "random" ? `Random · ${run ? run.name : ""}` : run ? run.name : "";
+		const label = () => choice === "off" ? "Off" : run ? run.name : "";
 		const apply = () => {
 			if (run) { run.stop(); run = null; }
 			canvas.style.visibility = choice === "off" ? "hidden" : "";
 			document.body.classList.toggle("bg-off", choice === "off");
-			if (choice !== "off") run = start(canvas, choice === "random" ? null : choice);
+			if (choice !== "off") run = start(canvas, choice);
 			for (const f of subs) f(label());
 		};
 		apply();
