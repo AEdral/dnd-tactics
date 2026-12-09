@@ -7,7 +7,7 @@ const path = require("path");
 const out = path.resolve(process.argv[2] || "_site/play");
 const PUB = path.join(__dirname, "..", "public");
 fs.mkdirSync(out, {recursive: true});
-for (const f of ["app.js", "fx.js", "maprender.js", "touch.js", "online.js", "style.css", "home.css", "logo.svg", "favicon.svg", "favicon-32.png", "apple-touch-icon.png"]) fs.copyFileSync(path.join(PUB, f), path.join(out, f));
+for (const f of ["app.js", "fx.js", "titlebg.js", "maprender.js", "touch.js", "online.js", "style.css", "home.css", "logo.svg", "favicon.svg", "favicon-32.png", "apple-touch-icon.png"]) fs.copyFileSync(path.join(PUB, f), path.join(out, f));
 let html = fs.readFileSync(path.join(PUB, "index.html"), "utf8")
 	.replace(/(href|src)="\/(?!\/)/g, '$1="')
 	.replace("<title>Behold</title>", "<title>Behold · online game</title>")

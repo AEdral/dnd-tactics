@@ -152,8 +152,12 @@ async function onMessage (ws, client, raw) {
 		const st = room.st; const who = client.who; const dm = who.role === "dm";
 		if (!SESSION.handle(room, who, msg)) switch (msg.t) {
 			case "import": {
-				const u = SC.addPc(st, msg.char, {owner: dm ? (msg.owner || null) : who.id, auto: false});
-				E.log(st, `${u.name} joins the party${dm ? "" : ` (played by ${who.name})`}.`);
+				// a player's character waits for the DM (who places it); the DM's goes on the map
+				if (!dm) { SESSION.handle(room, who, {t: "offer", char: msg.char}); break; }
+				let c = msg.char;
+				if (msg.keep && room.dungeon) { const d = LIB.get("dungeons", room.dungeon.id); if (d) c = require("./lib/dungeon").adopt(d, c); }
+				const u = SC.addPc(st, c, {owner: msg.owner || null, auto: false});
+				E.log(st, `${u.name} joins the party${u.owner && room.players[u.owner] ? ` (played by ${room.players[u.owner].name})` : ""}.`);
 				break;
 			}
 			case "spawn": { if (!dm) throw new Error("DM only"); await SC.spawn(st, msg.name, msg.source, {side: msg.side || "enemy", x: msg.x, y: msg.y}); break; }
@@ -290,7 +294,7 @@ const server = http.createServer(async (req, res) => {
 			try {
 				// the request goes out with this DM's account: their user name and e-mail
 				if (req.method === "DELETE") { const cur = ONLINE.settings(); ONLINE.saveSettings({...cur, request: null}); return json(200, {ok: true}); }
-				if (req.method === "POST") { const b = JSON.parse(await body(10000) || "{}"); return json(200, await ONLINE.requestAccess({name: user, contact: AUTH.emailOf(user), note: b.note || ""})); }
+				if (req.method === "POST") { const b = JSON.parse(await body(10000) || "{}"); return json(200, await ONLINE.requestAccess({server: b.server, name: user, contact: AUTH.emailOf(user), note: b.note || ""})); }
 				return json(200, await ONLINE.accessStatus());
 			} catch (e) { return json(400, {error: e.message}); }
 		}
@@ -329,15 +333,16 @@ const server = http.createServer(async (req, res) => {
 			const live = d.activeRoom && (rooms.get(d.activeRoom) || restore(d.activeRoom));
 			if (cm[2] && req.method === "POST") {
 				// a player brings a character: it joins the party, and the game in progress if there is one
-				const {charId} = JSON.parse(await body(10000) || "{}");
+				const raw = await body(10000); const {charId} = JSON.parse(raw || "{}");
 				const c = LIB.get("characters", charId);
 				if (!c) return json(404, {error: "Character not found"});
 				d.party = d.party || [];
 				if (!d.party.includes(c.id)) { d.party.push(c.id); LIB.put("dungeons", d.id, d); }
-				if (live && !live.st.units.some(u => u.libraryId === c.id && u.side === "party")) {
-					const u = SC.addPc(live.st, {...c, libraryId: c.id}, {auto: false});
-					E.log(live.st, `${u.name} joins the party.`);
-					broadcast(live);
+				// a fight is open: the hero waits for the DM, who places it on the map
+				if (live && !live.st.units.some(u => u.libraryId === c.id && u.side === "party") && !(live.offers || []).some(o => o.char.libraryId === c.id)) {
+					const {name: who} = JSON.parse(raw || "{}");
+					SESSION.handle(live, {id: null, role: "player", name: String(who || "A player").slice(0, 30)}, {t: "offer", char: {...c, libraryId: c.id}});
+					save(live); broadcast(live);
 				}
 				return json(200, {ok: true, room: live ? live.code : null});
 			}

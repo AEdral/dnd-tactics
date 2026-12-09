@@ -33,8 +33,8 @@
 		set: (k, v) => { try { localStorage.setItem(`dndt:${k}`, JSON.stringify(v)); } catch (e) { /* private mode */ } },
 	};
 	// the title screen: the DM logs in (or creates an account); players never need one, they come with a link
-	const bg = window.DTTitle ? DTTitle.start($("#titleBg"), params.get("scene")) : null;
-	if (bg) $("#titleScene").textContent = bg.name;
+	const bg = window.DTTitle ? DTTitle.control($("#titleBg"), params.get("scene")) : null;
+	if (bg) $("#titleScene").replaceChildren(DTTitle.button(bg));
 	let dmTab = "login"; let me0 = {};
 	const setTab = t => {
 		dmTab = t;
@@ -97,7 +97,11 @@
 		ws.onmessage = ev => {
 			if (ev.data === "pong") return;
 			const m = JSON.parse(ev.data);
-			if (m.t === "welcome") { store.set(`pid:${room}`, m.playerId); $("#lobby").classList.add("hidden"); $("#game").classList.remove("hidden"); resize(); }
+			if (m.t === "welcome") {
+				store.set(`pid:${room}`, m.playerId); $("#lobby").classList.add("hidden"); $("#game").classList.remove("hidden"); resize();
+				// a character chosen on the join page: it goes to the DM
+				if (bringChar && role === "player") { ws.send(JSON.stringify({t: "offer", char: bringChar})); bringChar = null; }
+			}
 			else if (m.t === "error") { toast(m.msg); if (!S) $("#lobbyErr").textContent = m.msg; }
 			else if (m.t === "state") onState(m);
 			else if (m.t === "kicked") {
@@ -138,8 +142,8 @@
 	};
 	async function onlineOp (obj) {
 		toast(obj.t === "nextFight" ? "Preparing the next fight…" : obj.t === "reset" ? "Restarting the fight…" : "Working…");
-		try { await DTOnline.op(ONLINE, {...obj, op: obj.t, dungeon: ONLINE.dungeon}); }
-		catch (e) { toast(e.message); }
+		try { await DTOnline.op(ONLINE, {...obj, op: obj.t, dungeon: ONLINE.dungeon}); return true; }
+		catch (e) { toast(e.message); return false; }
 	}
 	// keep-alive: the session server answers without waking up
 	if (ONLINE) setInterval(() => { if (ws?.readyState === 1) ws.send("ping"); }, 30000);
@@ -200,6 +204,7 @@
 
 	/* ====================== panels ====================== */
 
+	let offersSeen = null; let offersOpen = false;
 	function renderUi () {
 		const dm = me.role === "dm";
 		$("#scName").textContent = S.scenario.name; $("#dgInfo").textContent = "";
@@ -207,6 +212,15 @@
 		$("#roomInfo").textContent = `${ONLINE ? "Online game" : `Game ${S.room}`} · ${dm ? "DM" : me.name}`;
 		$("#btnNewLink").classList.toggle("hidden", !(ONLINE && dm)); $("#btnEndOnline").classList.toggle("hidden", !(ONLINE && dm));
 		$("#dmTools").classList.toggle("hidden", !dm); $("#dmQuick").classList.toggle("hidden", !dm);
+		$("#btnInvite").classList.toggle("hidden", !dm);
+		// the heroes the players brought: a button for the DM while some wait; a player sees their own waiting
+		const offers = S.offers || [];
+		$("#btnOffers").classList.toggle("hidden", !(dm && offers.length));
+		$("#btnOffers").textContent = `Heroes waiting (${offers.length})`;
+		$("#importFile").closest("label").firstChild.textContent = dm ? "Import character" : "Bring my character";
+		if (offersSeen !== null) for (const o of offers) if (!offersSeen.has(o.id)) toast(dm ? `${o.byName} brought ${o.char.name}: Heroes waiting to place them` : `${o.name} waits for the DM to place them on the map`);
+		offersSeen = new Set(offers.map(o => o.id));
+		if (offersOpen && dm) offersPanel();
 		$("#btnStart").classList.toggle("hidden", S.phase !== "setup");
 		// dungeon: fight n of m, rests between fights, next fight
 		const dg = S.dungeon;
@@ -1201,11 +1215,37 @@
 	};
 	$("#btnUndo").onclick = () => { if (S.undo) send({t: "undo"}); };
 	// characters of the library (Characters page): DM and players can bring one into the game
+	/** the DM places a hero a player brought (kept in the campaign too), or declines it */
+	async function placeOffer (o) {
+		const msg = {t: "import", char: o.char, owner: o.by && S.players[o.by] ? o.by : null, keep: !!S.dungeon};
+		if (ONLINE) { if (!(await onlineOp(msg))) return; } else send(msg);
+		send({t: "offerDone", id: o.id});
+		toast(`${o.char.name} is on the map: drag them where they start`);
+	}
+	function offersPanel () {
+		const offers = S.offers || [];
+		if (!offers.length) { offersOpen = false; spawning = false; renderInfo(); return; }
+		offersOpen = true; spawning = true;
+		rc($("#info"), h("h3", null, "Heroes the players brought"),
+			h("p", {class: "small muted"}, "Place them on the map (they join the party", S.dungeon ? " and stay in the campaign" : "", "), then drag them where they start."),
+			h("div", {class: "spawnlist"}, offers.map(o => h("div", {class: "offer"},
+				o.char.token || o.char.portrait ? h("img", {src: o.char.token || o.char.portrait, alt: ""}) : h("span", {class: "offer__ph"}, (o.char.name || "?")[0]),
+				h("span", {class: "offer__txt"}, h("b", null, o.char.name), h("small", null, (o.char.classes || []).map(x => `${x.name} ${x.level}`).join(" / ")), h("small", null, `brought by ${o.byName}`)),
+				h("button", {class: "btn btn--sm btn--primary", on: {click: () => placeOffer(o)}}, "Place"),
+				h("button", {class: "btn btn--sm", on: {click: () => { if (confirm(`Leave ${o.char.name} out of this fight?`)) send({t: "offerDone", id: o.id, declined: true}); }}}, "Decline")))),
+			h("button", {class: "btn btn--sm", on: {click: () => { offersOpen = false; spawning = false; renderInfo(); }}}, "Close"));
+	}
+	$("#btnOffers").onclick = () => { offersPanel(); showDetails(true); };
 	$("#btnLibChar").onclick = async () => {
 		const list = await fetch("/api/lib/characters").then(r => r.json()).catch(() => []);
 		const box = $("#info");
 		spawning = true;
+		const waiting = me.role === "dm" ? S.offers || [] : [];
 		rc(box, h("h3", null, "Add a character"),
+			waiting.length ? h("div", null, h("div", {class: "small", style: "color:var(--gold)"}, "Brought by the players"),
+				h("div", {class: "spawnlist"}, waiting.map(o => h("button", {class: "abtn", on: {click: async () => { spawning = false; await placeOffer(o); renderInfo(); }}},
+					o.char.name, h("small", null, `${(o.char.classes || []).map(x => `${x.name} ${x.level}`).join(" / ")} · ${o.byName}`)))),
+				h("div", {class: "small", style: "color:var(--gold);margin-top:8px"}, "Characters page")) : null,
 			list.length ? h("div", {class: "spawnlist"}, list.map(c => h("button", {class: "abtn", on: {click: () => { send({t: "import", char: {...c, libraryId: c.id}}); toast(`${c.name} joins`); spawning = false; renderInfo(); }}},
 				c.token ? h("img", {src: c.token, style: "width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-right:6px"}) : null, c.name || "Unnamed",
 				h("small", null, (c.classes || []).map(x => `${x.name} ${x.level}`).join(" / "))))) : h("p", {class: "muted small"}, "No characters yet: make them in the Characters page."),
@@ -1214,8 +1254,11 @@
 	$("#importFile").onchange = async e => {
 		const f = e.target.files[0]; e.target.value = "";
 		if (!f) return;
-		try { const char = JSON.parse(await f.text()); send({t: "import", char}); }
-		catch (err) { toast("Not a character JSON"); }
+		let char;
+		try { char = JSON.parse(await f.text()); } catch (err) { toast("Not a character JSON"); return; }
+		if (!char || !Array.isArray(char.classes)) { toast("This is not a character of the 5etools Characters builder"); return; }
+		send(me.role === "dm" ? {t: "import", char} : {t: "offer", char});
+		if (me.role !== "dm") toast(`${char.name || "Your hero"} is sent to the DM, who places them on the map`);
 	};
 	/* ---- online: the DM's buttons, saving into the campaign, joining as a player ---- */
 	let syncT = null; let syncKey = null;
@@ -1239,7 +1282,8 @@
 		try { ws.onclose = null; await DTOnline.end(ONLINE, ONLINE.dungeon); } catch (e) { toast(e.message); }
 		location.href = ONLINE.dungeon ? `/dungeons.html?dungeon=${encodeURIComponent(ONLINE.dungeon)}` : "/dm.html";
 	};
-	/** the players' page of an online game: their name, then into the fight */
+	let bringChar = null;
+	/** the players' page of an online game: their name (and their own character, if they bring one), then into the fight */
 	async function onlineJoin () {
 		const box = document.querySelector("#lobby .landing__in");
 		const info = await fetch(`${ONLINE.server}/s/${ONLINE.id}/info?k=${encodeURIComponent(ONLINE.invite || "")}`).then(async r => ({ok: r.ok, ...(await r.json().catch(() => ({})))})).catch(() => ({ok: false, error: "The session server can't be reached."}));
@@ -1249,14 +1293,24 @@
 			return;
 		}
 		const name = h("input", {maxlength: 30, placeholder: "Your name", value: store.get("name") || ""});
+		const brought = h("span", {class: "note"}, "Optional: the DM places your hero on the map.");
+		const file = h("input", {type: "file", accept: ".json,application/json", hidden: true, on: {change: async e => {
+			const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+			try {
+				const c = JSON.parse(await f.text());
+				if (!c || !Array.isArray(c.classes) || !c.name) throw new Error();
+				bringChar = c; brought.textContent = `${c.name} (${c.classes.map(x => `${x.name} ${x.level}`).join(" / ")}) goes to the DM when you join.`;
+			} catch (err) { bringChar = null; brought.textContent = "That is not a character of the 5etools Characters builder (.json)."; }
+		}}});
 		const go = e => { e?.preventDefault(); const n = name.value.trim(); if (!n) { name.focus(); return; } store.set("name", n); connect(ONLINE.id, "player", null, n); };
 		box.replaceChildren(h("div", {class: "title__in"}, h("img", {class: "title__logo", src: "logo.svg", alt: ""}), h("h1", {class: "title__name"}, "Behold")),
 			h("form", {class: "camp", style: "max-width:520px;margin:0 auto", on: {submit: go}},
 				h("div", {class: "note"}, "ONLINE GAME"), h("h1", null, info.title || "Behold"),
 				h("p", {class: "muted", style: "margin:0"}, info.phase === "combat" ? `Fight in progress · round ${info.round}` : info.phase === "ended" ? "The fight is over" : "The DM is getting the fight ready"),
 				h("label", {class: "field", style: "margin-top:10px"}, h("span", null, "What should the table call you?"), name),
+				h("div", {class: "bring"}, h("button", {class: "bigbtn bigbtn--ghost bigbtn--sm", type: "button", on: {click: () => file.click()}}, "Bring my character (.json)"), brought, file),
 				h("button", {class: "bigbtn bigbtn--blue", type: "submit"}, "Join the game →"),
-				h("p", {class: "note"}, "Then pick your hero: tap it on the map or in the turn order, and “Play this hero”.")));
+				h("p", {class: "note"}, "Then pick your hero: tap it on the map or in the turn order, and “Play this hero”. A character you bring appears once the DM places it.")));
 		name.focus();
 		if (name.value && params.get("auto") === "1") go();
 	}
@@ -1265,7 +1319,7 @@
 		if (ONLINE.dungeon) fetch(`/api/lib/dungeons/${encodeURIComponent(ONLINE.dungeon)}`).then(r => r.json()).then(d => { if (d.online?.id === ONLINE.id) ONLINE.invite = d.online.invite; }).catch(() => {});
 		connect(ONLINE.id, "dm", ONLINE.dmKey, "DM");
 	} else if (ONLINE) {
-		$("#btnLibChar").classList.add("hidden"); $("#btnImport").classList.add("hidden");
+		$("#btnLibChar").classList.add("hidden");
 		onlineJoin();
 	}
 	else if (PLAY) {

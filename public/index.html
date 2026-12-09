@@ -58,6 +58,8 @@
 			<button id="btnSpawn" class="btn btn--sm">+ Creature</button>
 			<button id="btnNext" class="btn btn--sm btn--primary hidden">Next fight ▶</button>
 		</span>
+		<button id="btnOffers" class="btn btn--sm btn--gold top__ico hidden" title="Heroes the players brought: place them on the map">Heroes waiting</button>
+		<button id="btnInvite" class="btn btn--sm top__ico top__link hidden" title="Copy the link to send to the players">Copy player link</button>
 		<button id="btnDetails" class="btn btn--sm top__ico top__det" title="Details of the selected creature">ⓘ</button>
 		<button id="btnMenu" class="btn btn--sm top__menu" aria-label="Menu" title="More">⋯</button>
 		<div class="top__right">
@@ -65,7 +67,6 @@
 			<span id="roomInfo" class="muted small"></span>
 			<span id="dmTools" class="hidden">
 				<a class="btn btn--sm" href="/dm.html" title="DM home: campaigns, characters, maps">⌂ Home</a>
-				<button id="btnInvite" class="btn btn--sm">Copy player link</button>
 				<button id="btnNewLink" class="btn btn--sm hidden" title="A new online player link: the old one stops working">↻ New player link</button>
 				<button id="btnEndOnline" class="btn btn--sm hidden" title="Save the party into the campaign and close the online session">End online session</button>
 				<span id="dgTools" class="hidden">
@@ -78,7 +79,7 @@
 				<button id="btnReset" class="btn btn--sm">Reset</button>
 			</span>
 			<button id="btnLibChar" class="btn btn--sm" title="A character from the Characters page">Add character</button>
-			<label class="btn btn--sm" id="btnImport">Import character<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+			<label class="btn btn--sm" id="btnImport" title="A .json of the 5etools Characters builder">Import character<input id="importFile" type="file" accept=".json,application/json" hidden></label>
 		</div>
 	</header>
 	<aside class="logp" id="logPanel">

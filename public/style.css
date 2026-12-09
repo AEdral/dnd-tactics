@@ -330,3 +330,26 @@ button.pill { background: none; color: inherit; font: inherit; font-size: 12px; 
 	.abtn { padding: 6px 10px; font-size: 13px; }
 	.spawnlist { max-height: none; }
 }
+
+/* the player link, always in the header for the DM; the heroes the players brought */
+.btn--gold { background: #5a4214; border-color: var(--gold); color: #f3dca8; animation: goldpulse 2.4s ease-in-out infinite; }
+@keyframes goldpulse { 50% { box-shadow: 0 0 0 3px #d7a54833; } }
+@media (prefers-reduced-motion: reduce) { .btn--gold { animation: none; } }
+.top__link { border-color: #a8742e; }
+.offer { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.offer img, .offer__ph { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; background: var(--panel2); display: grid; place-items: center; font-weight: 700; }
+.offer__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.offer__txt small { color: var(--muted, #9a917f); font-size: 11px; }
+.bring { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }
+@media (max-width: 700px) { .top__link { font-size: 0; padding: 3px 8px; } .top__link::after { content: "Player link"; font-size: 12px; } }
+
+/* the backdrop of the title screen, also behind the DM's pages (switchable, remembered) */
+html { background: var(--bg); }
+.pagebg { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; opacity: .5; }
+body.hasbg, body.hasbg .home { background: transparent; }
+.bgswitch { font: inherit; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: rgba(220,200,160,.6); background: rgba(10,8,6,.55);
+	border: 1px solid rgba(215,165,72,.25); border-radius: 999px; padding: 5px 12px; cursor: pointer; pointer-events: auto; backdrop-filter: blur(4px); }
+.bgswitch:hover { color: #f3dca8; border-color: rgba(215,165,72,.6); }
+.bgswitch span { color: #e8cf98; }
+.bgswitch--page { position: fixed; left: 12px; bottom: 12px; z-index: 40; }
+@media (max-width: 700px) { .bgswitch--page { left: 8px; bottom: 8px; padding: 4px 10px; } }

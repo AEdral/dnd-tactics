@@ -100,7 +100,7 @@
 	async function go () {
 		store.set("name", name.trim());
 		store.set(`campaign:${id}`, {charId: pick, name: name.trim(), key});
-		const r = await fetch(capi("/join"), {method: "POST", body: JSON.stringify({charId: pick})});
+		const r = await fetch(capi("/join"), {method: "POST", body: JSON.stringify({charId: pick, name: name.trim()})});
 		if (!r.ok) { toast((await r.json().catch(() => ({}))).error || "Could not join"); return; }
 		const j = await r.json();
 		if (j.room) { location.href = `/?room=${j.room}&campaign=${encodeURIComponent(id)}`; return; }

@@ -21,6 +21,7 @@
  *   POST   /api/access/request      {name, contact, note}  → {id, poll}   an e-mail goes to OWNER_EMAIL (via Resend)
  *   GET    /api/access/status?id=&poll=                    → {status, key}   the key arrives once the owner said yes
  *   GET    /api/access/decide?id=&do=approve|deny&sig=     the links in the e-mail (signed with ADMIN_KEY)
+ *   GET    /api/key-check (header x-create-key)              → {ok, needKey}: may this app open sessions?
  *   GET    /api/access/list   (header x-admin-key)          requests and keys;   POST /api/access/revoke {key}
  */
 import SESSION from "../lib/session.js";
@@ -53,9 +54,19 @@ export default {
 			access.mail = access.registry && access.adminKey && access.ownerEmail && access.resendKey;
 			return json(200, {ok: true, service: "dnd-tactics-sessions", access});
 		}
+		// does this key open sessions here? (the DM's app checks its key: header x-create-key)
+		if (url.pathname === "/api/key-check") {
+			const key = req.headers.get("x-create-key") || "";
+			const needKey = !!env.CREATE_KEY || env.ACCESS === "approval";
+			let ok = !needKey || (env.CREATE_KEY && key === env.CREATE_KEY);
+			if (!ok && key && env.REGISTRY) ok = (await env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(new Request(`https://registry/check?key=${encodeURIComponent(key)}`))).ok;
+			return json(200, {ok: !!ok, needKey});
+		}
 		if (url.pathname.startsWith("/api/access/")) {
 			if (!env.REGISTRY) return json(404, {error: "This server has no access requests"});
-			return env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(new Request(`https://registry${url.pathname}${url.search}`, req));
+			const fwd = new Request(`https://registry${url.pathname}${url.search}`, req);
+			fwd.headers.set("x-public-origin", url.origin);
+			return env.REGISTRY.get(env.REGISTRY.idFromName("registry")).fetch(fwd);
 		}
 		if (url.pathname === "/api/sessions" && req.method === "POST") {
 			const key = req.headers.get("x-create-key") || "";
@@ -107,7 +118,7 @@ export class GameSession {
 		if (!this.meta) return;
 		const r = this.room;
 		if (r.st.log.length > LOG_KEEP) r.st.log = r.st.log.slice(-LOG_KEEP);
-		await this.ctx.storage.put("room", {code: r.code, st: r.st, players: r.players, paused: r.paused, confirm: !!r.confirm, awaiting: r.awaiting || null, scenarioId: null, dungeon: r.dungeon || null});
+		await this.ctx.storage.put("room", {code: r.code, st: r.st, players: r.players, paused: r.paused, confirm: !!r.confirm, awaiting: r.awaiting || null, scenarioId: null, dungeon: r.dungeon || null, offers: r.offers || []});
 		// the turn starts for the DM's Undo (only the last few: storage values have a size limit)
 		const keep = []; let size = 0;
 		for (const h of [...(r.history || [])].reverse()) { size += h.state.length; if (size > 1.5e6) break; keep.unshift(h); }
@@ -306,7 +317,7 @@ export class Registry {
 			reqs[id] = {id, poll, name, contact: String(b.contact || "").trim().slice(0, 120), note: String(b.note || "").trim().slice(0, 300), at: Date.now(), status: "pending"};
 			await save();
 			this.lastMailError = null;
-			const mailed = await this.mail(reqs[id], url.origin);
+			const mailed = await this.mail(reqs[id], req.headers.get("x-public-origin") || url.origin);
 			const missing = ["ADMIN_KEY", "OWNER_EMAIL", "RESEND_API_KEY"].filter(k => !env[k]);
 			return json(200, {id, poll, mailed, why: mailed ? null : missing.length ? `the server is missing: ${missing.join(", ")}` : this.lastMailError});
 		}

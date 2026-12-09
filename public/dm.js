@@ -178,7 +178,7 @@
 		const r = await fetch("/api/examples", {method: "POST"}).then(x => x.json());
 		toast(`${r.copied} example files restored`); load();
 	};
-	// playing online: the author's server (ask for access), your own server (made for you), or any address (advanced)
+	// playing online: someone's server (ask for access; the first of servers.json by default), your own server (made for you), or any address (advanced)
 	async function onlineSettings () {
 		const c = await fetch("/api/settings/online").then(r => r.json());
 		const srv = h("input", {value: c.server || "", placeholder: "https://dnd-tactics-sessions.<your-name>.workers.dev"});
@@ -188,36 +188,58 @@
 		const accBox = h("div"); const ownBox = h("div");
 		let timer = null; let closed = false;
 		const stop = () => { closed = true; clearTimeout(timer); };
-		// 1. the author's server
+		// 1. someone's server
 		const me = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
 		const em = h("input", {type: "email", placeholder: "Your e-mail (the owner sees it)", value: me.email || ""});
 		const nt = h("input", {placeholder: "A line for the owner (optional)"});
+		// which server to ask: the ones this copy knows (servers.json, the first by default) or another address
+		const other = h("input", {placeholder: "https://… (the address its owner gave you)"});
+		const pick = h("select");
+		const otherBox = h("label", {class: "field", style: {display: "none"}}, "Server address", other);
+		pick.onchange = () => { otherBox.style.display = pick.value === "" ? "" : "none"; if (pick.value === "") other.focus(); };
 		async function drawAccess () {
 			if (closed) return;
-			const st = await fetch("/api/online/access").then(r => r.json()).catch(() => ({status: "none"}));
-			if (st.status === "connected") fill(accBox, h("p", {class: "ok"}, "Connected to AEdral's server: you can open online games."));
-			else if (st.status === "pending") {
-				fill(accBox, h("p", null, `Request sent as ${me.user}: waiting for the owner's answer. This app connects by itself as soon as he allows it.`),
-					st.mailed ? null : h("p", {class: "warn"}, `The request is saved on the server, but its e-mail could not be sent (${st.why || "the mail is not set up"}). The owner can still allow it from his list, or tell him.`),
-					h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", type: "button", on: {click: async () => { await fetch("/api/online/access", {method: "DELETE"}); drawAccess(); }}}, "Cancel the request"));
-				timer = setTimeout(drawAccess, 8000);
+			const st = await fetch("/api/online/access").then(r => r.json()).catch(() => ({status: "none", servers: []}));
+			const servers = st.servers || [];
+			if (!pick.options.length) {
+				for (const x of servers) pick.append(h("option", {value: x.url}, `${x.name}'s server`));
+				pick.append(h("option", {value: ""}, "Another server…"));
+				pick.onchange();
 			}
-			else fill(accBox,
-				st.status === "denied" ? h("p", {class: "warn"}, "The owner refused the last request.") : null,
-				st.status === "own" ? h("p", {class: "small muted"}, `You are using another server (${st.server}).`) : null,
+			const askForm = () => [
+				h("label", {class: "field"}, "Server", pick), otherBox,
 				h("p", {class: "small"}, "The request goes out with your DM account: ", h("b", null, me.user || "?"), me.email ? ` (${me.email})` : ""),
 				me.email ? null : em, nt,
 				h("button", {class: "bigbtn bigbtn--sm", type: "button", on: {click: async () => {
+					const server = pick.value || other.value.trim();
+					if (!server) { other.focus(); toast("Write the address of the server"); return; }
 					if (!me.email) {
 						if (!em.value.trim()) { em.focus(); toast("Write your e-mail"); return; }
 						const r0 = await fetch("/api/dm/email", {method: "POST", body: JSON.stringify({email: em.value.trim()})}).then(x => x.json()).catch(() => ({error: "No answer"}));
 						if (r0.error) { toast(r0.error); return; }
 						me.email = em.value.trim();
 					}
-					const r = await fetch("/api/online/access", {method: "POST", body: JSON.stringify({note: nt.value.trim()})}).then(x => x.json()).catch(() => ({error: "No answer"}));
+					const r = await fetch("/api/online/access", {method: "POST", body: JSON.stringify({server, note: nt.value.trim()})}).then(x => x.json()).catch(() => ({error: "No answer"}));
 					if (r.error) { toast(r.error); return; }
 					drawAccess();
-				}}}, "Ask for access"));
+				}}}, "Ask for access")];
+			if (st.status === "connected") fill(accBox, h("p", {class: "ok"}, `Connected to ${st.serverName}: you can open online games.`),
+				h("details", null, h("summary", {class: "small"}, "Ask another server"), ...askForm()));
+			else if (st.status === "pending") {
+				fill(accBox, h("p", null, `Request sent to ${st.serverName} as ${me.user}: waiting for the owner's answer. This app connects by itself as soon as they allow it.`),
+					st.mailed ? null : h("p", {class: "warn"}, `The request is saved on the server, but its e-mail could not be sent (${st.why || "the mail is not set up"}). The owner can still allow it from their list, or tell them.`),
+					h("button", {class: "bigbtn bigbtn--sm bigbtn--ghost", type: "button", on: {click: async () => { await fetch("/api/online/access", {method: "DELETE"}); drawAccess(); }}}, "Cancel the request"));
+				timer = setTimeout(drawAccess, 8000);
+			}
+			else {
+				if (["needkey", "badkey", "denied"].includes(st.status)) { const det = accBox.closest("details"); if (det) det.open = true; }
+				fill(accBox,
+				st.status === "denied" ? h("p", {class: "warn"}, `${st.serverName} refused the last request.`) : null,
+				st.status === "needkey" || st.status === "badkey" ? h("p", {class: "warn"}, st.status === "badkey" ? `The key of this app does not open games on ${st.serverName} (revoked, or a wrong Create key). ` : `This app has the address of ${st.serverName} but no key to open games there. `,
+					"If it is your own server, put its CREATE_KEY under Advanced, Create key; otherwise ask for access here.") : null,
+				st.status === "unreachable" ? h("p", {class: "warn"}, `${st.serverName} does not answer right now (internet connection?).`) : null,
+				...askForm());
+			}
 		}
 		// 2. your own server, made for you with your Cloudflare account
 		async function drawOwn (start = false) {
@@ -237,7 +259,7 @@
 		}
 		dialog("Online play", [
 			h("p", {class: "note", style: {margin: 0}}, "Online games run on a session server (Cloudflare, free) and the players join from a web page: nothing to install for them."),
-			h("details", {class: "opt", open: c.server ? null : true}, h("summary", null, h("b", null, "Play on AEdral's server"), h("small", null, " — ask the author of the game: he gets an e-mail and says yes or no")), accBox),
+			h("details", {class: "opt", open: c.server ? null : true}, h("summary", null, h("b", null, "Play on someone's server"), h("small", null, " — ask its owner: they get an e-mail and say yes or no")), accBox),
 			h("details", {class: "opt"}, h("summary", null, h("b", null, "Create your own server"), h("small", null, " — on your free Cloudflare account, step by step")), ownBox),
 			h("details", {class: "opt"}, h("summary", null, h("b", null, "Advanced"), h("small", null, " — the addresses by hand")),
 				h("label", {class: "field"}, "Session server", srv), h("label", {class: "field"}, "Players' page", page), h("label", {class: "field"}, "Create key (optional)", key),

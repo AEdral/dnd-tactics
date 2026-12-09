@@ -69,7 +69,11 @@ Players don't need to be on your network: the DM's app sends a fight to a small 
 plan) and the players open a link to the players' page on GitHub Pages, from any computer or phone. The session
 server keeps only the game in progress and deletes it when the DM ends the session (or after 6 hours unused); the
 party's status goes back into the campaign on the DM's computer. On the campaign board, **Online** plays a fight online,
-▷ on your own server. Setup (Cloudflare account, two GitHub secrets, one setting in the DM home) and details:
+▷ on your own server.
+
+Which server: ask for access to someone's server (the list is in `servers.json`, the first one is the default; any
+other address can be written), or create your own, free, from the app in two clicks, from a terminal or with GitHub
+releases. The step-by-step guide, letting other DMs ask for access by e-mail and managing who has access:
 **[docs/online.md](docs/online.md)**.
 
 ## DM from an Android phone
@@ -107,6 +111,10 @@ node server.js          # or start.bat (Windows, double-click) / bash start.sh (
 
 Open <http://localhost:3000>. The first start downloads the 5etools data it needs into `cache/`
 (to use a local copy instead: `DATA_DIR=path/to/5etools-src/data node server.js`).
+
+On Windows the first double-click on `start.bat` also adds a **Behold** shortcut, with the Behold icon,
+to the desktop and the Start menu (`public/behold.ico`). If you move the folder, delete the shortcuts
+and start `start.bat` again to recreate them.
 
 ## Art: tokens and map assets (Forgotten Adventures)
 
@@ -156,15 +164,21 @@ on the map, as their license requires.
 
 - **DM**: choose a scenario and *Create game*. Copy the *player link* and send it to the players
   (on the same network: `http://<your-ip>:3000`; over the internet you need port forwarding or a tunnel such as ngrok / Cloudflare Tunnel).
-- **Players**: open the link, enter a name and *Join*. Take a pre-generated hero with *Play*, or *Import character*
-  with the JSON exported from 5etools Characters (*My Characters → ⋯ → Export*).
-- Before the fight the DM drags tokens to place them and decides which creatures are **automatic** (AI) or
-  **manual** (the DM moves them). Party heroes nobody plays are automatic too. Then *Start combat*.
+- **Players**: open the link, enter a name and *Join*. Take a hero of the fight with *Play this hero*, or bring their own:
+  the JSON exported from 5etools Characters (*My Characters → ⋯ → Export*), with *Bring my character* (on the join page
+  of an online game, or in the game) or *Upload a character* (campaign link). A character a player brings does not
+  appear by itself: it waits for the DM.
+- **Before the fight (setup)** the DM prepares the map: *Heroes waiting (n)* in the header lists the characters the
+  players brought (*Place* puts one on the map, played by whoever brought it, and in a campaign it stays in the party
+  and the Characters library; *Decline* leaves it out); *Add character* adds any hero of the Characters page, *+ Creature*
+  monsters and NPCs. The DM drags the tokens where they start, decides which creatures are **automatic** (AI) or
+  **manual** (the DM moves them), then *Start combat*. Party heroes nobody plays are automatic too.
 
 ### The battle screen
 
 - **Header**: the fight and the round, whose turn it is; for the DM the combat tools (Start, Pause AI, Confirm turns,
-  undo, + Creature, Next fight) and the others under **⋯** (home, board, player link, rests, reset, add / import a character).
+  undo, + Creature, Next fight), *Heroes waiting* when players brought characters, **Copy player link** always in
+  view, and the others under **⋯** (home, board, new link, rests, reset, add / import a character).
 - **Combat log** on the left: *☰ Log* or « hides it (remembered). Newest first, in blocks by turn; every action is one
   entry with what it did in a few words on top (“Goblin 1 shoots Lyra Swiftarrow! Miss.”, “Mordai Vex casts Eldritch
   Blast! Hits Bandit 2! 12 force damage. Bandit 2 is defeated.”) and all the data under it (attack rolls, damage dice, saves).
@@ -294,10 +308,12 @@ and any error.
 
 ## Logging in: Dungeon Master or player
 
-The start page is a title screen (one of four living scenes at random: the brazier, the deep forest, the endless
-dunes, the Underdark) with the DM's login only: players never need an account, they come with a link.
+The start page is a title screen (a living scene: the brazier, the deep forest, the endless dunes, the Underdark)
+with the DM's login only: players never need an account, they come with a link. **Background** at the bottom changes the
+scene: Random (a new one at every page), one of the four, or Off; the choice is remembered in that browser and the same
+backdrop stays, dimmed, behind the DM home and the campaign board.
 - **Dungeon Master** — *Create a DM account* (a user name, an e-mail and a password of at least 6 characters), then *Enter*.
-  The e-mail is the one used when you ask for access to a session server (*Online play → Play on AEdral's server*). Accounts
+  The e-mail is the one used when you ask for access to a session server (*Online play → Play on someone's server*). Accounts
   are kept in `library/accounts.json` (passwords as scrypt hashes; a login lasts 30 days on that device). Every DM has the
   **DM home**: campaigns, characters, maps and quick battles. Campaigns and maps belong to the DM who made them (other DMs
   don't see them); the examples are shared by every DM; characters are shared by everybody. Only a DM can change maps and
@@ -354,8 +370,8 @@ to make your own starting set. In a map, each row of `tiles` is a line of square
 `.` floor, `,` dirt, `=` wooden floor, `#` wall, `D` door, `~` shallow water, `W` deep water, `r` rubble, `x` brush,
 `s` stairs, `T` tree, `p` pillar/boulder, `c` crate/coffin/low wall; `partySpawns` are the squares where the heroes start.
 
-**Online play** (*Online play…* in the DM's menu): ask for access to the author's server (he gets an e-mail and says
-yes or no), or create your own free server on Cloudflare in a few clicks. The whole process, the owner's setup of the
+**Online play** (*Online play…* in the DM's menu): ask for access to a session server (the first of `servers.json` by
+default, or any address: its owner gets an e-mail and says yes or no), or create your own free server on Cloudflare in a few clicks. The whole process, the owner's setup of the
 e-mail approval and what to do when the e-mail doesn't arrive are in [docs/online.md](docs/online.md).
 
 **Effects**: spells and attacks are drawn with particles (projectiles with trails, explosions that fill the area, cones and

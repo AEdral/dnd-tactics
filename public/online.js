@@ -124,7 +124,8 @@
 	}
 	async function playerLink (s) {
 		const c = await settings();
-		const page = c.playPage || "https://aedral.github.io/dnd-tactics/play/";
+		const page = c.playPage;
+		if (!page) { const m = "No players' page is set: Online play, Advanced, Players' page"; if (window.UI && UI.toast) UI.toast(m); throw new Error(m); }
 		return `${page}${page.includes("?") ? "&" : "?"}srv=${encodeURIComponent(s.server)}&s=${s.id}&k=${s.invite}`;
 	}
 	const gameUrl = (s, dungeonId) => `/?online=${s.id}&dm=${encodeURIComponent(s.dmKey)}&srv=${encodeURIComponent(s.server)}&dungeon=${encodeURIComponent(dungeonId)}`;

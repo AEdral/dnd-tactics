@@ -132,18 +132,65 @@
 		const keys = Object.keys(SCENES); const key = SCENES[want] ? want : keys[Math.floor(Math.random() * keys.length)]; const sc = SCENES[key];
 		const g = canvas.getContext("2d"); let w = 0, h = 0, st = null, last = performance.now(), raf = 0;
 		const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-		const size = () => { const d = Math.min(2, devicePixelRatio || 1); w = canvas.clientWidth; h = canvas.clientHeight; canvas.width = w * d; canvas.height = h * d; g.setTransform(d, 0, 0, d, 0, 0); st = {...sc.init(w, h), dt: 0}; };
-		size(); addEventListener("resize", size);
+		const size = () => { const d = Math.min(2, devicePixelRatio || 1); w = canvas.clientWidth; h = canvas.clientHeight; canvas.width = w * d; canvas.height = h * d; g.setTransform(d, 0, 0, d, 0, 0); st = {...sc.init(w, h), dt: 0}; if (still) requestAnimationFrame(frame); };
 		const frame = now => {
-			if (!canvas.isConnected || canvas.offsetParent === null) { raf = requestAnimationFrame(frame); return; }
+			if (!canvas.isConnected || canvas.offsetParent === null && getComputedStyle(canvas).position !== "fixed") { raf = requestAnimationFrame(frame); return; }
 			st.dt = Math.min(.05, (now - last) / 1000); last = now;
 			sc.draw(g, w, h, now / 1000, st);
 			// vignette so the menu stays readable
 			const v = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .2, w / 2, h / 2, Math.max(w, h) * .75); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.6)"); g.fillStyle = v; g.fillRect(0, 0, w, h);
 			if (!still) raf = requestAnimationFrame(frame);
 		};
+		size(); addEventListener("resize", size);
 		raf = requestAnimationFrame(frame);
-		return {key, name: sc.name, stop: () => cancelAnimationFrame(raf)};
+		return {key, name: sc.name, stop: () => { cancelAnimationFrame(raf); removeEventListener("resize", size); g.clearRect(0, 0, w, h); }};
 	}
-	window.DTTitle = {start, SCENES: Object.keys(SCENES)};
+
+	/* the backdrop the DM chose (remembered in this browser): "random" (a new scene at every page), a scene, or "off".
+	 * control(canvas) runs it on a canvas; next() goes to the following choice: Random, the four scenes, Off. */
+	const PREF = "dndt:scene";
+	const getPref = () => { try { return JSON.parse(localStorage.getItem(PREF)) || "random"; } catch (e) { return "random"; } };
+	const setPref = v => { try { localStorage.setItem(PREF, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+	function control (canvas, force) {
+		const order = ["random", ...Object.keys(SCENES), "off"];
+		let choice = SCENES[force] ? force : getPref(); if (!order.includes(choice)) choice = "random";
+		let run = null; const subs = [];
+		const label = () => choice === "off" ? "Off" : choice === "random" ? `Random · ${run ? run.name : ""}` : run ? run.name : "";
+		const apply = () => {
+			if (run) { run.stop(); run = null; }
+			canvas.style.visibility = choice === "off" ? "hidden" : "";
+			document.body.classList.toggle("bg-off", choice === "off");
+			if (choice !== "off") run = start(canvas, choice === "random" ? null : choice);
+			for (const f of subs) f(label());
+		};
+		apply();
+		return {
+			get name () { return label(); }, get key () { return run ? run.key : null; },
+			next () { choice = order[(order.indexOf(choice) + 1) % order.length]; setPref(choice); apply(); return label(); },
+			onChange (f) { subs.push(f); f(label()); },
+		};
+	}
+	/** the button that changes the backdrop */
+	function button (ctl, cls = "") {
+		const b = document.createElement("button");
+		b.type = "button"; b.className = `bgswitch ${cls}`.trim(); b.title = "Change the background (remembered in this browser)";
+		const txt = document.createElement("span"); b.append("Background: ", txt);
+		ctl.onChange(n => { txt.textContent = n; });
+		b.onclick = () => ctl.next();
+		return b;
+	}
+	/** the DM's pages after the login: the same backdrop behind the page, dimmed, with its button at the bottom */
+	function mount () {
+		if (document.querySelector(".pagebg")) return null;
+		const c = document.createElement("canvas"); c.className = "pagebg"; c.setAttribute("aria-hidden", "true");
+		document.body.prepend(c); document.body.classList.add("hasbg");
+		const ctl = control(c);
+		const b = button(ctl, "bgswitch--page");
+		document.body.append(b);
+		// above a bar fixed at the bottom of the page (the campaign board's managers)
+		const lift = () => { const bar = document.querySelector(".board__managers"); b.style.bottom = bar && bar.offsetParent ? `${Math.round(innerHeight - bar.getBoundingClientRect().top) + 8}px` : ""; };
+		addEventListener("resize", lift); new MutationObserver(lift).observe(document.body, {childList: true, subtree: true}); lift();
+		return ctl;
+	}
+	window.DTTitle = {start, control, button, mount, SCENES: Object.keys(SCENES)};
 })();
