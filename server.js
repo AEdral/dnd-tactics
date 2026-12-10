@@ -288,6 +288,9 @@ const server = http.createServer(async (req, res) => {
 		/* ---- playing online: settings, building the fights for the session server, saving back into the campaign ---- */
 		if (url.pathname === "/api/settings/online") {
 			if (req.method === "PUT") return json(200, ONLINE.saveSettings(JSON.parse(await body(10000) || "{}")));
+			// an access request still pending here may have been allowed by e-mail meanwhile: pick up its key now,
+			// so that opening an online game works without going back to Settings → Online play
+			if (ONLINE.settings().request) await ONLINE.accessStatus().catch(() => null);
 			return json(200, ONLINE.settings());
 		}
 		if (url.pathname === "/api/online/access") {

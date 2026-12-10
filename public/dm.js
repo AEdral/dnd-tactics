@@ -301,6 +301,12 @@
 					if (r.error) { toast(r.error); return; }
 					drawAccess();
 				}}}, "Ask for access")];
+			// connected (maybe just now, by e-mail): the Advanced fields take the saved address and key, so that
+			// pressing Save does not write back the empty key the dialog opened with
+			if (st.status === "connected") {
+				const c3 = await fetch("/api/settings/online").then(r => r.json()).catch(() => null);
+				if (c3) { srv.value = c3.server || srv.value; key.value = c3.createKey || ""; if (c3.playPage) page.value = c3.playPage; }
+			}
 			if (st.status === "connected") fill(accBox, h("p", {class: "ok"}, `Connected to ${st.serverName}: you can open online games.`),
 				h("details", null, h("summary", {class: "small"}, "Ask another server"), ...askForm()));
 			else if (st.status === "pending") {
