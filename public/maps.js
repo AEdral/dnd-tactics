@@ -11,7 +11,7 @@
 	let layer = null; let propImgs = {};
 	let view = {s: 32, ox: 20, oy: 20};
 	const ed = {tool: "brush", folder: "paint", t: ".", brush: 1, shape: "square", density: .25, sel: -1, palette: null, hover: null, drag: null, undo: [], redo: [],
-		wallMode: "straight", roomFloor: true, asset: null, assetDir: "", assetGap: 1, assetRot: true, assetJitter: 0, assetSnap: true};
+		wallMode: "straight", roomFloor: true, asset: null, assetDir: "", assetGap: 1, assetRotMode: "steps", assetAngle: 0, assetScale: 1, assetJitter: 0, assetSnap: true};
 
 	/* ---------------- library list ---------------- */
 
@@ -259,8 +259,19 @@
 		if (m) { const w = Number(m[1]), hh = Number(m[2]); if (w > 0 && hh > 0 && w <= 12 && hh <= 12) return {w, h: hh}; }
 		const n = sizeOfAsset(src); return {w: n, h: n};
 	}
+	/* a picture is x, y, w, h in squares (any size) and rot in degrees (any angle), turned around its centre */
+	const RAD = d => (d || 0) * Math.PI / 180;
+	const r2 = v => Math.round(v * 100) / 100;
+	const centerOf = p => [p.x + p.w / 2, p.y + p.h / 2];
+	function toLocal (p, fx, fy) { const [cx, cy] = centerOf(p); const a = -RAD(p.rot); const dx = fx - cx, dy = fy - cy; return [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)]; }
+	function toWorld (p, lx, ly) { const [cx, cy] = centerOf(p); const a = RAD(p.rot); return [cx + lx * Math.cos(a) - ly * Math.sin(a), cy + lx * Math.sin(a) + ly * Math.cos(a)]; }
+	const HANDLE = .6; // how far above the picture the rotation handle stands, in squares
+	const handlesOf = p => ({rot: toWorld(p, 0, -p.h / 2 - HANDLE), scale: toWorld(p, p.w / 2, p.h / 2)});
+	/** resizes a picture keeping its centre where it is */
+	function setSize (p, w, hh) { const [cx, cy] = centerOf(p); p.w = r2(Math.max(.1, w)); p.h = r2(Math.max(.1, hh)); p.x = r2(cx - p.w / 2); p.y = r2(cy - p.h / 2); }
+	const normAngle = a => Math.round((((a % 360) + 360) % 360) * 10) / 10;
 	function propAt (fx, fy) {
-		for (let i = map.props.length - 1; i >= 0; i--) { const p = map.props[i]; if (fx >= p.x && fx <= p.x + p.w && fy >= p.y && fy <= p.y + p.h) return i; }
+		for (let i = map.props.length - 1; i >= 0; i--) { const p = map.props[i]; const [lx, ly] = toLocal(p, fx, fy); if (Math.abs(lx) <= p.w / 2 && Math.abs(ly) <= p.h / 2) return i; }
 		return -1;
 	}
 	/** the asset brush: one picture where the pointer is; dragging lays more, one every "gap" squares */
@@ -268,12 +279,13 @@
 		let src = ed.asset; if (!src || !inside(c.x, c.y)) return;
 		// built-in props come in variants: each one laid is a little different (bones, blood, rocks…)
 		if (src.startsWith("gen:") && src.split(":").length === 2) src = `${src}:${Math.floor(Math.random() * 6)}`;
-		const k = 1 + (ed.assetJitter ? (Math.random() * 2 - 1) * ed.assetJitter : 0);
+		const k = (ed.assetScale || 1) * (1 + (ed.assetJitter ? (Math.random() * 2 - 1) * ed.assetJitter : 0));
 		const dm = dimsOf(src); const w = dm.w * k, hh = dm.h * k;
-		const x = ed.assetSnap ? c.x + (1 - w) / 2 : c.fx - w / 2, y = ed.assetSnap ? c.y + (1 - hh) / 2 : c.fy - hh / 2;
-		// pictures longer than wide keep their sides along the squares: they turn by 180°, square ones by 90°
-		const rot = ed.assetRot ? (w === hh ? Math.floor(Math.random() * 4) * 90 : Math.floor(Math.random() * 2) * 180) : 0;
-		const r2 = v => Math.round(v * 100) / 100;
+		const x = ed.assetSnap ? c.x + .5 - w / 2 : c.fx - w / 2, y = ed.assetSnap ? c.y + .5 - hh / 2 : c.fy - hh / 2;
+		// fixed angle, quarter turns (pictures longer than wide only by 180°, so they stay along the squares), or any angle
+		const rot = ed.assetRotMode === "fixed" ? normAngle(ed.assetAngle || 0)
+			: ed.assetRotMode === "free" ? Math.floor(Math.random() * 360)
+			: (dm.w === dm.h ? Math.floor(Math.random() * 4) * 90 : Math.floor(Math.random() * 2) * 180);
 		map.props.push({src, x: r2(x), y: r2(y), w: r2(w), h: r2(hh), rot});
 		ed.drag.lastDrop = [c.fx, c.fy]; dirty = true; rebuild();
 	}
@@ -339,8 +351,22 @@
 		}
 		// selected picture
 		if (ed.sel >= 0 && map.props[ed.sel]) {
-			const p = map.props[ed.sel];
-			ctx.strokeStyle = "#ffd36b"; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(X(p.x), Y(p.y), p.w * s, p.h * s); ctx.setLineDash([]);
+			const p = map.props[ed.sel]; const [cx, cy] = centerOf(p);
+			// its outline, turned with it, and two handles: the dot above turns it, the square at the corner resizes it
+			ctx.save(); ctx.translate(X(cx), Y(cy)); ctx.rotate(RAD(p.rot));
+			ctx.strokeStyle = "#ffd36b"; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(-p.w * s / 2, -p.h * s / 2, p.w * s, p.h * s); ctx.setLineDash([]);
+			ctx.beginPath(); ctx.moveTo(0, -p.h * s / 2); ctx.lineTo(0, -(p.h / 2 + HANDLE) * s); ctx.stroke();
+			ctx.restore();
+			const hd = handlesOf(p);
+			ctx.fillStyle = "#ffd36b"; ctx.strokeStyle = "#3a2a10"; ctx.lineWidth = 1.5;
+			ctx.beginPath(); ctx.arc(X(hd.rot[0]), Y(hd.rot[1]), 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+			ctx.save(); ctx.translate(X(hd.scale[0]), Y(hd.scale[1])); ctx.rotate(RAD(p.rot)); ctx.fillRect(-6, -6, 12, 12); ctx.strokeRect(-6, -6, 12, 12); ctx.restore();
+			if (ed.drag?.rotate || ed.drag?.scale) {
+				const label = ed.drag.rotate ? `${Math.round(p.rot)}°` : `${p.w.toFixed(2)} × ${p.h.toFixed(2)}`;
+				ctx.font = "bold 12px sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+				const tx = X(cx + p.w / 2) + 14, ty = Y(cy - p.h / 2) - 10; const tw = ctx.measureText(label).width;
+				ctx.fillStyle = "rgba(16,13,10,.85)"; ctx.fillRect(tx - 5, ty - 10, tw + 10, 20); ctx.fillStyle = "#ffd36b"; ctx.fillText(label, tx, ty);
+			}
 		}
 		if (!ed.hover) return;
 		// preview of what the tool will do
@@ -363,10 +389,14 @@
 		}
 		else if (["brush", "erase", "scatter", "wall"].includes(t)) { const r = ed.brush - 1; cells(t === "wall" ? [[hx, hy]] : footprint(hx, hy), "rgba(255,255,255,.12)"); if (t !== "wall") box(hx - r, hy - r, 2 * r + 1, 2 * r + 1); }
 		else if ((t === "prop" && ed.palette) || (t === "asset" && ed.asset)) {
-			const src = t === "prop" ? ed.palette : ed.asset; const dm = dimsOf(src); const im = propImgs[src] || paletteImg;
-			const ox = t === "prop" ? 0 : (1 - dm.w) / 2, oy = t === "prop" ? 0 : (1 - dm.h) / 2;
-			if (im) { ctx.globalAlpha = .6; ctx.drawImage(im, X(hx + ox), Y(hy + oy), dm.w * s, dm.h * s); ctx.globalAlpha = 1; }
-			box(hx + ox, hy + oy, dm.w, dm.h);
+			const src = t === "prop" ? ed.palette : ed.asset; const d0 = dimsOf(src); const im = propImgs[src] || paletteImg;
+			const k = t === "asset" ? ed.assetScale || 1 : 1; const dm = {w: d0.w * k, h: d0.h * k};
+			const cx = t === "prop" ? hx + dm.w / 2 : hx + .5, cy = t === "prop" ? hy + dm.h / 2 : hy + .5;
+			const rot = t === "asset" && ed.assetRotMode === "fixed" ? RAD(ed.assetAngle) : 0;
+			ctx.save(); ctx.translate(X(cx), Y(cy)); ctx.rotate(rot);
+			if (im) { ctx.globalAlpha = .6; ctx.drawImage(im, -dm.w * s / 2, -dm.h * s / 2, dm.w * s, dm.h * s); ctx.globalAlpha = 1; }
+			ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 1.5; ctx.strokeRect(-dm.w * s / 2, -dm.h * s / 2, dm.w * s, dm.h * s);
+			ctx.restore();
 		}
 		else box(hx, hy, 1, 1);
 	}
@@ -405,6 +435,13 @@
 			if (!ed.asset) { toast("Pick a picture in the folders on the right first"); return; }
 			remember(); ed.drag = {asset: true}; assetDrop(c);
 		} else if (t === "select") {
+			// the handles of the selected picture first: turn it, or resize it
+			const p0 = map.props[ed.sel];
+			if (p0) {
+				const hd = handlesOf(p0); const near = q => Math.hypot(c.fx - q[0], c.fy - q[1]) < Math.max(.25, 14 / view.s);
+				if (near(hd.rot)) { remember(); ed.drag = {rotate: true}; draw(); return; }
+				if (near(hd.scale)) { remember(); const [lx, ly] = toLocal(p0, c.fx, c.fy); ed.drag = {scale: true, w0: p0.w, h0: p0.h, d0: Math.hypot(lx, ly) || 1}; draw(); return; }
+			}
 			const i = propAt(c.fx, c.fy); ed.sel = i;
 			if (i >= 0) { remember(); const p = map.props[i]; ed.drag = {move: true, dx: c.fx - p.x, dy: c.fy - p.y}; }
 			renderTools(); draw();
@@ -422,6 +459,19 @@
 		if (ed.drag.scatter) scatterTo(c);
 		if (ed.drag.wallFree) wallStrokeTo(c);
 		if (ed.drag.asset) assetStrokeTo(c);
+		if (ed.drag.rotate && map.props[ed.sel]) {
+			// any angle; Shift: steps of 15°
+			const p = map.props[ed.sel]; const [cx, cy] = centerOf(p);
+			let a = Math.atan2(c.fy - cy, c.fx - cx) * 180 / Math.PI + 90; if (e.shiftKey) a = Math.round(a / 15) * 15;
+			p.rot = normAngle(a); dirty = true; rebuildSoon();
+		}
+		if (ed.drag.scale && map.props[ed.sel]) {
+			// any size, the proportions kept; Shift: width and height each on their own
+			const p = map.props[ed.sel]; const [lx, ly] = toLocal(p, c.fx, c.fy);
+			if (e.shiftKey) setSize(p, Math.abs(lx) * 2, Math.abs(ly) * 2);
+			else { const k = Math.max(.01, Math.hypot(lx, ly) / ed.drag.d0); setSize(p, ed.drag.w0 * k, ed.drag.h0 * k); }
+			dirty = true; rebuildSoon();
+		}
 		if (ed.drag.move && ed.sel >= 0) {
 			const p = map.props[ed.sel]; const snap = e.altKey ? v => Math.round(v * 4) / 4 : Math.round;
 			const nx = snap(c.fx - ed.drag.dx); const ny = snap(c.fy - ed.drag.dy);
@@ -458,7 +508,8 @@
 		const p = map.props[ed.sel];
 		if (p && (e.key === "Delete" || e.key === "Backspace")) { remember(); map.props.splice(ed.sel, 1); ed.sel = -1; dirty = true; rebuild(); renderTools(); return; }
 		if (p && (e.key === "q" || e.key === "e")) { remember(); p.rot = ((p.rot || 0) + (e.key === "q" ? -1 : 1) * (e.shiftKey ? 15 : 90) + 360) % 360; dirty = true; rebuild(); return; }
-		if (p && (e.key === "+" || e.key === "=" || e.key === "-")) { remember(); const k = e.key === "-" ? -.5 : .5; p.w = Math.max(.5, p.w + k); p.h = Math.max(.5, p.h + k); dirty = true; rebuild(); renderTools(); return; }
+		if (p && (e.key === "+" || e.key === "=" || e.key === "-")) { remember(); const k = e.key === "-" ? 1 / (e.shiftKey ? 1.02 : 1.1) : (e.shiftKey ? 1.02 : 1.1); setSize(p, p.w * k, p.h * k); dirty = true; rebuild(); renderTools(); return; }
+		if (p && (e.key === "," || e.key === ".")) { remember(); p.rot = normAngle((p.rot || 0) + (e.key === "," ? -1 : 1)); dirty = true; rebuild(); renderTools(); return; }
 		if (e.key === "[" || e.key === "]") { ed.brush = Math.max(1, Math.min(4, ed.brush + (e.key === "]" ? 1 : -1))); renderTools(); draw(); return; }
 		const tool = TOOL_BY_KEY[e.key.toLowerCase()];
 		if (tool) setTool(tool);
@@ -623,8 +674,15 @@
 					tree.total > tree.files.length ? h("div", {class: "mpanel__note"}, `First ${tree.files.length} of ${tree.total}: open a subfolder to see the others.`) : null,
 					tree.folders.length === 1 && tree.folders[0].gen ? h("div", {class: "mpanel__note"}, "No map art of your own yet: put the Forgotten Adventures mapmaking packs (or others) in the assets folder, their folders show up here next to the built-in props.") : null],
 				h("div", {class: "mfield"}, "Spacing while dragging"), seg([[1, "1"], [2, "2"], [3, "3"], [5, "5"]], ed.assetGap, v => { ed.assetGap = v; renderTools(); }),
-				check("Random rotation", ed.assetRot, v => { ed.assetRot = v; }),
-				check("Random size (±20%)", !!ed.assetJitter, v => { ed.assetJitter = v ? .2 : 0; }),
+				h("div", {class: "mfield"}, "Rotation"), seg([["steps", "Random 90°"], ["free", "Random, any"], ["fixed", "Fixed"]], ed.assetRotMode, v => { ed.assetRotMode = v; renderTools(); draw(); }),
+				ed.assetRotMode === "fixed" ? h("div", {class: "mangle"},
+					h("input", {type: "range", min: 0, max: 359, step: 1, value: ed.assetAngle, on: {input: e => { ed.assetAngle = Number(e.target.value); e.target.nextSibling.value = e.target.value; draw(); }}}),
+					h("input", {type: "number", step: 1, value: ed.assetAngle, on: {change: e => { ed.assetAngle = normAngle(Number(e.target.value) || 0); renderTools(); draw(); }}}), h("span", null, "°")) : null,
+				h("div", {class: "mfield"}, "Size"),
+				h("div", {class: "mangle"},
+					h("input", {type: "range", min: 10, max: 500, step: 5, value: Math.round((ed.assetScale || 1) * 100), on: {input: e => { ed.assetScale = Number(e.target.value) / 100; e.target.nextSibling.value = e.target.value; draw(); }}}),
+					h("input", {type: "number", min: 1, step: 5, value: Math.round((ed.assetScale || 1) * 100), on: {change: e => { ed.assetScale = Math.max(.01, (Number(e.target.value) || 100) / 100); renderTools(); draw(); }}}), h("span", null, "%")),
+				check("A little different each time (±20%)", !!ed.assetJitter, v => { ed.assetJitter = v ? .2 : 0; }),
 				check("Snap to the squares", ed.assetSnap, v => { ed.assetSnap = v; })];
 		}
 		else if (t === "prop") body = [head("Search pictures", "Decoration only: what blocks or slows is the terrain under them. Pick one, then click the map."),
@@ -635,16 +693,24 @@
 			h("div", {class: "mstat"}, h("b", null, String(map.partySpawns.length)), h("span", null, map.partySpawns.length === 1 ? "square marked" : "squares marked")),
 			h("div", {class: "mpanel__note"}, "Without marks, the heroes start in the first free squares."),
 			map.partySpawns.length ? h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); map.partySpawns = []; dirty = true; draw(); renderTools(); }}}, "Clear the marks") : null];
-		const selBox = t === "select" || p ? [head(p ? "Selected picture" : "Move", p ? p.src.split("/").pop().replace(/\.[a-z]+$/i, "").replace(/_/g, " ") : "Click a picture on the map to select it."),
+		const selBox = t === "select" || p ? [head(p ? "Selected picture" : "Move", p ? (p.src.startsWith("gen:") ? (DTMap.propList().find(x => x.id === p.src.split(":")[1]) || {}).name || "Prop" : p.src.split("/").pop().replace(/\.[a-z]+$/i, "").replace(/_/g, " ")) : "Click a picture on the map to select it."),
 			p ? [h("div", {class: "mrow2"},
-					h("label", {class: "mfield"}, "Width", h("input", {type: "number", step: .5, min: .5, value: p.w, on: {change: e => { remember(); p.w = Math.max(.5, Number(e.target.value) || 1); dirty = true; rebuild(); }}})),
-					h("label", {class: "mfield"}, "Height", h("input", {type: "number", step: .5, min: .5, value: p.h, on: {change: e => { remember(); p.h = Math.max(.5, Number(e.target.value) || 1); dirty = true; rebuild(); }}}))),
+					h("label", {class: "mfield"}, "Width", h("input", {type: "number", step: .1, min: .1, value: p.w, on: {change: e => { remember(); setSize(p, Number(e.target.value) || p.w, p.h); dirty = true; rebuild(); renderTools(); }}})),
+					h("label", {class: "mfield"}, "Height", h("input", {type: "number", step: .1, min: .1, value: p.h, on: {change: e => { remember(); setSize(p, p.w, Number(e.target.value) || p.h); dirty = true; rebuild(); renderTools(); }}}))),
+				h("div", {class: "mfield"}, "Size"),
 				h("div", {class: "mbtns"},
-					h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); p.rot = ((p.rot || 0) + 270) % 360; dirty = true; rebuild(); }}}, "⟲ 90°"),
-					h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); p.rot = ((p.rot || 0) + 90) % 360; dirty = true; rebuild(); }}}, "⟳ 90°"),
+					[["×½", .5], ["−10%", 1 / 1.1], ["+10%", 1.1], ["×2", 2]].map(([label, k]) => h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); setSize(p, p.w * k, p.h * k); dirty = true; rebuild(); renderTools(); }}}, label)),
+					h("button", {class: "mbtn mbtn--ghost", title: "The size the picture was made for", on: {click: () => { remember(); const d = dimsOf(p.src); setSize(p, d.w, d.h); dirty = true; rebuild(); renderTools(); }}}, "Original")),
+				h("div", {class: "mfield"}, "Angle"),
+				h("div", {class: "mangle"},
+					h("input", {type: "range", min: 0, max: 359, step: 1, value: Math.round(p.rot || 0), on: {pointerdown: () => remember(), input: e => { p.rot = Number(e.target.value); e.target.nextSibling.value = e.target.value; dirty = true; rebuildSoon(); }}}),
+					h("input", {type: "number", step: 1, value: Math.round(p.rot || 0), on: {change: e => { remember(); p.rot = normAngle(Number(e.target.value) || 0); dirty = true; rebuild(); renderTools(); }}}), h("span", null, "°")),
+				h("div", {class: "mbtns"},
+					h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); p.rot = normAngle((p.rot || 0) - 90); dirty = true; rebuild(); renderTools(); }}}, "⟲ 90°"),
+					h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); p.rot = normAngle((p.rot || 0) + 90); dirty = true; rebuild(); renderTools(); }}}, "⟳ 90°"),
 					h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); map.props.splice(ed.sel, 1); map.props.push(p); ed.sel = map.props.length - 1; dirty = true; rebuild(); }}}, "To front"),
 					h("button", {class: "mbtn mbtn--danger", on: {click: () => { remember(); map.props.splice(ed.sel, 1); ed.sel = -1; dirty = true; rebuild(); renderTools(); }}}, "Delete")),
-				h("div", {class: "mpanel__note"}, "Drag to move (Alt: free placement) · Q / E rotate · + / − size · Del delete")] : null] : null;
+				h("div", {class: "mpanel__note"}, "Drag to move (Alt: free placement) · dot above: turn it (Shift: 15° steps) · corner square: resize it (Shift: width and height apart) · Q / E 90° · , / . 1° · + / − 10% · Del delete")] : null] : null;
 		fill(box, body, selBox);
 	}
 

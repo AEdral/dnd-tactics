@@ -142,3 +142,7 @@ body.mapsed { background: radial-gradient(1200px 700px at 50% 40%, #1d1712, #0c0
 .mcheck { flex-direction: row; justify-content: flex-start; text-align: left; }
 .mcheck input { width: auto; flex: none; margin: 0; accent-color: var(--gold); }
 .mpics { margin-bottom: 12px; }
+.mangle { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.mangle input[type=range] { flex: 1; padding: 0; accent-color: var(--gold); }
+.mangle input[type=number] { width: 72px; flex: none; }
+.mangle span { color: var(--muted); font-size: 12px; }
