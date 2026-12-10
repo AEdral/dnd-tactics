@@ -363,6 +363,7 @@ const server = http.createServer(async (req, res) => {
 			fs.createReadStream(f).pipe(res); return;
 		}
 		if (url.pathname === "/api/assets/map") { res.writeHead(200, {"content-type": MIME[".json"]}); res.end(JSON.stringify(ASSETS.mapSet())); return; }
+		if (url.pathname === "/api/assets/tree") { res.writeHead(200, {"content-type": MIME[".json"]}); res.end(JSON.stringify(ASSETS.tree(url.searchParams.get("dir") || "", 240, url.searchParams.get("collapse") !== "0"))); return; }
 		if (url.pathname === "/api/assets/search") { res.writeHead(200, {"content-type": MIME[".json"]}); res.end(JSON.stringify(ASSETS.search(url.searchParams.get("q") || ""))); return; }
 		if (url.pathname === "/api/fluff") {
 			const list = await require("./lib/data").fluff(url.searchParams.get("name") || "", url.searchParams.get("source") || "MM");

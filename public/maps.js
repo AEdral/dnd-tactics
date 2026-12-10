@@ -10,7 +10,8 @@
 	let maps = []; let map = null; let dirty = false;
 	let layer = null; let propImgs = {};
 	let view = {s: 32, ox: 20, oy: 20};
-	const ed = {tool: "terrain", t: ".", brush: 1, sel: -1, palette: null, hover: null, drag: null, undo: [], redo: []};
+	const ed = {tool: "brush", folder: "paint", t: ".", brush: 1, shape: "square", density: .25, sel: -1, palette: null, hover: null, drag: null, undo: [], redo: [],
+		wallMode: "straight", roomFloor: true, asset: null, assetDir: "", assetGap: 1, assetRot: true, assetJitter: 0, assetSnap: true};
 
 	/* ---------------- library list ---------------- */
 
@@ -112,32 +113,175 @@
 	function undo () { if (!ed.undo.length) return; ed.redo.push(snapshot()); restore(ed.undo.pop()); }
 	function redo () { if (!ed.redo.length) return; ed.undo.push(snapshot()); restore(ed.redo.pop()); }
 
+	/* ---------------- the squares: shapes the tools draw ---------------- */
+
+	const FLOOR = ".";
+	const inside = (x, y) => x >= 0 && y >= 0 && x < map.w && y < map.h;
+	const tileAt = (x, y) => inside(x, y) ? map.tiles[y][x] : null;
 	function setTile (x, y, t) {
-		if (x < 0 || y < 0 || x >= map.w || y >= map.h) return false;
+		if (!inside(x, y)) return false;
 		if (map.tiles[y][x] === t) return false;
 		map.tiles[y] = map.tiles[y].slice(0, x) + t + map.tiles[y].slice(x + 1);
 		return true;
 	}
-	function paint (cx, cy) {
-		let ch = false; const r = ed.brush - 1;
-		for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) ch = setTile(x, y, ed.t) || ch;
-		if (ch) { dirty = true; rebuildSoon(); }
+	const changed = ch => { if (ch) { dirty = true; rebuildSoon(); } return ch; };
+	/** the squares of a line; four = no diagonal steps (a wall drawn this way never lets anything through its corners) */
+	function lineCells (a, b, four = false) {
+		let [x0, y0] = a; const [x1, y1] = b;
+		const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+		let err = dx + dy; const pts = [];
+		for (;;) {
+			pts.push([x0, y0]); if (x0 === x1 && y0 === y1) break;
+			const e2 = 2 * err;
+			if (e2 >= dy) { err += dy; x0 += sx; }
+			if (e2 <= dx) { err += dx; y0 += sy; }
+		}
+		if (!four) return pts;
+		const out = [pts[0]];
+		for (let i = 1; i < pts.length; i++) { const [px, py] = pts[i - 1]; const [x, y] = pts[i]; if (px !== x && py !== y) out.push([x, py]); out.push([x, y]); }
+		return out;
 	}
-	function fillRect (a, b, t) {
-		for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) setTile(x, y, t);
-		dirty = true; rebuildSoon();
+	/** the squares under the brush: a square or a round tip, 1, 3, 5 or 7 squares wide */
+	function footprint (cx, cy) {
+		const r = ed.brush - 1; const out = [];
+		for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+			if (ed.shape === "round" && (x - cx) ** 2 + (y - cy) ** 2 > r * r + r * .8) continue;
+			out.push([x, y]);
+		}
+		return out;
 	}
-	function bucket (x0, y0) {
-		const from = map.tiles[y0]?.[x0]; if (from == null || from === ed.t) return;
+	const stampAt = (cx, cy, t) => { let ch = false; for (const [x, y] of footprint(cx, cy)) ch = setTile(x, y, t) || ch; return ch; };
+	/** a continuous stroke: every square between the last point and this one gets painted, however fast the hand moves */
+	function strokeTo (c, t) {
+		const last = ed.drag.last || [c.x, c.y]; let ch = false;
+		for (const [x, y] of lineCells(last, [c.x, c.y])) ch = stampAt(x, y, t) || ch;
+		ed.drag.last = [c.x, c.y]; changed(ch);
+	}
+	/** scatter: a few squares here and there under the brush, each square considered once per stroke */
+	function scatterTo (c) {
+		const last = ed.drag.last || [c.x, c.y]; let ch = false;
+		for (const [px, py] of lineCells(last, [c.x, c.y])) for (const [x, y] of footprint(px, py)) {
+			const k = `${x},${y}`; if (ed.drag.seen.has(k)) continue; ed.drag.seen.add(k);
+			const t = tileAt(x, y); if (t == null || t === "#" || t === "D") continue;
+			if (Math.random() < ed.density) ch = setTile(x, y, ed.t) || ch;
+		}
+		ed.drag.last = [c.x, c.y]; changed(ch);
+	}
+	function lineOf (a, b, t) { let ch = false; for (const [x, y] of lineCells(a, b)) ch = stampAt(x, y, t) || ch; changed(ch); }
+	function rectCells (a, b) { const out = []; for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) out.push([x, y]); return out; }
+	function fillRect (a, b, t) { let ch = false; for (const [x, y] of rectCells(a, b)) ch = setTile(x, y, t) || ch; changed(ch); }
+	function ellipseCells (a, b) {
+		const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+		const rx = (x1 - x0 + 1) / 2, ry = (y1 - y0 + 1) / 2, cx = x0 + rx, cy = y0 + ry;
+		return rectCells(a, b).filter(([x, y]) => ((x + .5 - cx) / rx) ** 2 + ((y + .5 - cy) / ry) ** 2 <= 1.02);
+	}
+	function fillEllipse (a, b, t) { let ch = false; for (const [x, y] of ellipseCells(a, b)) ch = setTile(x, y, t) || ch; changed(ch); }
+	function bucket (x0, y0, t) {
+		const from = tileAt(x0, y0); if (from == null || from === t) return;
 		const q = [[x0, y0]]; const seen = new Set();
 		while (q.length) {
 			const [x, y] = q.pop(); const k = y * map.w + x;
-			if (seen.has(k) || x < 0 || y < 0 || x >= map.w || y >= map.h || map.tiles[y][x] !== from) continue;
-			seen.add(k); setTile(x, y, ed.t);
+			if (seen.has(k) || tileAt(x, y) !== from) continue;
+			seen.add(k); setTile(x, y, t);
 			q.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
 		}
-		dirty = true; rebuildSoon();
+		changed(true);
 	}
+
+	/* ---------------- walls and doors ---------------- */
+
+	/** the end of a straight wall: along the longer side of the drag (Shift: any angle, still without gaps) */
+	function wallEnd (a, c, free) {
+		if (free) return [c.x, c.y];
+		return Math.abs(c.x - a[0]) >= Math.abs(c.y - a[1]) ? [c.x, a[1]] : [a[0], c.y];
+	}
+	/** a wall from a to b: continuous, one square thick; the doors already in it stay */
+	function wallLine (a, b, free) {
+		let ch = false;
+		for (const [x, y] of lineCells(a, b, true)) if (tileAt(x, y) !== "D") ch = setTile(x, y, "#") || ch;
+		changed(ch);
+	}
+	/** a freehand wall: every square the hand crosses, joined without diagonal gaps */
+	function wallStrokeTo (c) {
+		const last = ed.drag.last || [c.x, c.y]; let ch = false;
+		for (const [x, y] of lineCells(last, [c.x, c.y], true)) if (tileAt(x, y) !== "D") ch = setTile(x, y, "#") || ch;
+		ed.drag.last = [c.x, c.y]; changed(ch);
+	}
+	/** a room: walls around the rectangle, floor inside (if asked); its doors stay */
+	function room (a, b) {
+		const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+		let ch = false;
+		for (const [x, y] of rectCells(a, b)) {
+			const edge = x === x0 || x === x1 || y === y0 || y === y1;
+			if (edge) { if (tileAt(x, y) !== "D") ch = setTile(x, y, "#") || ch; }
+			else if (ed.roomFloor) ch = setTile(x, y, FLOOR) || ch;
+		}
+		changed(ch);
+	}
+	const isWall = (x, y) => { const t = tileAt(x, y); return t === "#" || t === "D"; };
+	const isOpen = (x, y) => { const t = tileAt(x, y); return t != null && t !== "#"; };
+	/** a good place for a door: walls on two opposite sides, a way through on the other two */
+	const doorFits = (x, y) => inside(x, y) && tileAt(x, y) !== "D" &&
+		((isWall(x - 1, y) && isWall(x + 1, y) && isOpen(x, y - 1) && isOpen(x, y + 1)) ||
+		 (isWall(x, y - 1) && isWall(x, y + 1) && isOpen(x - 1, y) && isOpen(x + 1, y)));
+	/** one door per click: set into the wall under the pointer, or into the nearest wall around it; a click on a door takes it away */
+	function placeDoor (c) {
+		const t = tileAt(c.x, c.y); if (t == null) return;
+		if (t === "D") {
+			const inWall = (isWall(c.x - 1, c.y) && isWall(c.x + 1, c.y)) || (isWall(c.x, c.y - 1) && isWall(c.x, c.y + 1));
+			changed(setTile(c.x, c.y, inWall ? "#" : FLOOR)); toast("Door removed"); return;
+		}
+		let spot = doorFits(c.x, c.y) ? [c.x, c.y] : null;
+		if (!spot) {
+			// the pointer is next to a wall: the closest square of that wall where a door fits
+			let best = null;
+			for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+				const x = c.x + dx, y = c.y + dy; if (!doorFits(x, y)) continue;
+				const d = (x + .5 - c.fx) ** 2 + (y + .5 - c.fy) ** 2;
+				if (!best || d < best.d) best = {x, y, d};
+			}
+			if (best) spot = [best.x, best.y];
+		}
+		if (!spot) {
+			if (t === "#") { toast("A door needs walls on two opposite sides and a way through"); return; }
+			spot = [c.x, c.y]; toast("No wall around: the door stands on its own");
+		}
+		changed(setTile(spot[0], spot[1], "D"));
+	}
+
+	/* ---------------- pictures (the art pack) ---------------- */
+
+	const sizeOfAsset = src => /_Gargantuan_/i.test(src) ? 4 : /_Huge_/i.test(src) ? 3 : /_Large_/i.test(src) ? 2 : 1;
+	/** how many squares a picture covers: Forgotten Adventures names say it ("…_2x1.png"), creatures by their size word */
+	function dimsOf (src) {
+		const gd = DTMap.propDims(src); if (gd) return gd;
+		const m = decodeURIComponent(src).match(/_(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(?=[_.])/i);
+		if (m) { const w = Number(m[1]), hh = Number(m[2]); if (w > 0 && hh > 0 && w <= 12 && hh <= 12) return {w, h: hh}; }
+		const n = sizeOfAsset(src); return {w: n, h: n};
+	}
+	function propAt (fx, fy) {
+		for (let i = map.props.length - 1; i >= 0; i--) { const p = map.props[i]; if (fx >= p.x && fx <= p.x + p.w && fy >= p.y && fy <= p.y + p.h) return i; }
+		return -1;
+	}
+	/** the asset brush: one picture where the pointer is; dragging lays more, one every "gap" squares */
+	function assetDrop (c) {
+		let src = ed.asset; if (!src || !inside(c.x, c.y)) return;
+		// built-in props come in variants: each one laid is a little different (bones, blood, rocks…)
+		if (src.startsWith("gen:") && src.split(":").length === 2) src = `${src}:${Math.floor(Math.random() * 6)}`;
+		const k = 1 + (ed.assetJitter ? (Math.random() * 2 - 1) * ed.assetJitter : 0);
+		const dm = dimsOf(src); const w = dm.w * k, hh = dm.h * k;
+		const x = ed.assetSnap ? c.x + (1 - w) / 2 : c.fx - w / 2, y = ed.assetSnap ? c.y + (1 - hh) / 2 : c.fy - hh / 2;
+		// pictures longer than wide keep their sides along the squares: they turn by 180°, square ones by 90°
+		const rot = ed.assetRot ? (w === hh ? Math.floor(Math.random() * 4) * 90 : Math.floor(Math.random() * 2) * 180) : 0;
+		const r2 = v => Math.round(v * 100) / 100;
+		map.props.push({src, x: r2(x), y: r2(y), w: r2(w), h: r2(hh), rot});
+		ed.drag.lastDrop = [c.fx, c.fy]; dirty = true; rebuild();
+	}
+	function assetStrokeTo (c) {
+		const l = ed.drag.lastDrop; if (!l) return assetDrop(c);
+		if (Math.hypot(c.fx - l[0], c.fy - l[1]) >= Math.max(.5, ed.assetGap)) assetDrop(c);
+	}
+
 	function resize (w, hh) {
 		remember();
 		w = Math.max(8, Math.min(80, w)); hh = Math.max(8, Math.min(80, hh));
@@ -147,11 +291,6 @@
 		map.tiles = tiles; map.w = w; map.h = hh;
 		map.partySpawns = map.partySpawns.filter(([x, y]) => x < w && y < hh);
 		dirty = true; fit(); rebuild(); renderTools();
-	}
-	const sizeOfAsset = src => /_Gargantuan_/i.test(src) ? 4 : /_Huge_/i.test(src) ? 3 : /_Large_/i.test(src) ? 2 : 1;
-	function propAt (fx, fy) {
-		for (let i = map.props.length - 1; i >= 0; i--) { const p = map.props[i]; if (fx >= p.x && fx <= p.x + p.w && fy >= p.y && fy <= p.y + p.h) return i; }
-		return -1;
 	}
 
 	/* ---------------- drawing ---------------- */
@@ -203,15 +342,33 @@
 			const p = map.props[ed.sel];
 			ctx.strokeStyle = "#ffd36b"; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(X(p.x), Y(p.y), p.w * s, p.h * s); ctx.setLineDash([]);
 		}
-		// brush / rectangle preview
-		if (ed.hover) {
-			const [hx, hy] = ed.hover;
-			ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 1.5;
-			if (ed.drag?.rect) { const a = ed.drag.rect; ctx.strokeRect(X(Math.min(a[0], hx)), Y(Math.min(a[1], hy)), (Math.abs(a[0] - hx) + 1) * s, (Math.abs(a[1] - hy) + 1) * s); }
-			else if (ed.tool === "terrain") { const r = ed.brush - 1; ctx.strokeRect(X(hx - r), Y(hy - r), (2 * r + 1) * s, (2 * r + 1) * s); }
-			else if (ed.tool === "prop" && ed.palette) { const n = sizeOfAsset(ed.palette); const im = propImgs[ed.palette] || paletteImg; if (im) { ctx.globalAlpha = .6; ctx.drawImage(im, X(hx), Y(hy), n * s, n * s); ctx.globalAlpha = 1; } ctx.strokeRect(X(hx), Y(hy), n * s, n * s); }
-			else ctx.strokeRect(X(hx), Y(hy), s, s);
+		if (!ed.hover) return;
+		// preview of what the tool will do
+		const [hx, hy] = ed.hover;
+		const cells = (list, fillC, line) => { ctx.fillStyle = fillC; for (const [x, y] of list) if (inside(x, y)) ctx.fillRect(X(x), Y(y), s, s); if (line) { ctx.strokeStyle = line; ctx.lineWidth = 1.5; for (const [x, y] of list) if (inside(x, y)) ctx.strokeRect(X(x) + .5, Y(y) + .5, s - 1, s - 1); } };
+		const box = (x, y, w, hh) => { ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 1.5; ctx.strokeRect(X(x), Y(y), w * s, hh * s); };
+		const a = ed.drag?.from; const here = {x: hx, y: hy};
+		const t = ed.tool;
+		if (t === "wall" && a && ed.wallMode === "straight") cells(lineCells(a, wallEnd(a, here, ed.drag.free), true), "rgba(40,34,28,.7)", "rgba(230,200,140,.8)");
+		else if (t === "room" && a) {
+			const x0 = Math.min(a[0], hx), x1 = Math.max(a[0], hx), y0 = Math.min(a[1], hy), y1 = Math.max(a[1], hy);
+			cells(rectCells(a, [hx, hy]).filter(([x, y]) => x === x0 || x === x1 || y === y0 || y === y1), "rgba(40,34,28,.7)", "rgba(230,200,140,.8)");
 		}
+		else if (t === "line" && a) cells(lineCells(a, [hx, hy]).flatMap(([x, y]) => footprint(x, y)), "rgba(255,255,255,.25)");
+		else if (t === "rect" && a) cells(rectCells(a, [hx, hy]), "rgba(255,255,255,.25)");
+		else if (t === "ellipse" && a) cells(ellipseCells(a, [hx, hy]), "rgba(255,255,255,.25)");
+		else if (t === "door") {
+			const tt = tileAt(hx, hy);
+			cells([[hx, hy]], tt === "D" ? "rgba(200,70,60,.35)" : doorFits(hx, hy) ? "rgba(120,200,120,.35)" : "rgba(255,255,255,.15)", "rgba(255,255,255,.85)");
+		}
+		else if (["brush", "erase", "scatter", "wall"].includes(t)) { const r = ed.brush - 1; cells(t === "wall" ? [[hx, hy]] : footprint(hx, hy), "rgba(255,255,255,.12)"); if (t !== "wall") box(hx - r, hy - r, 2 * r + 1, 2 * r + 1); }
+		else if ((t === "prop" && ed.palette) || (t === "asset" && ed.asset)) {
+			const src = t === "prop" ? ed.palette : ed.asset; const dm = dimsOf(src); const im = propImgs[src] || paletteImg;
+			const ox = t === "prop" ? 0 : (1 - dm.w) / 2, oy = t === "prop" ? 0 : (1 - dm.h) / 2;
+			if (im) { ctx.globalAlpha = .6; ctx.drawImage(im, X(hx + ox), Y(hy + oy), dm.w * s, dm.h * s); ctx.globalAlpha = 1; }
+			box(hx + ox, hy + oy, dm.w, dm.h);
+		}
+		else box(hx, hy, 1, 1);
 	}
 	let paletteImg = null;
 
@@ -223,24 +380,31 @@
 		if (!map) return;
 		const c = cellOf(e);
 		if (e.button === 2 || e.button === 1) { ed.drag = {pan: true, x: e.clientX, y: e.clientY, ox: view.ox, oy: view.oy}; return; }
-		if (ed.tool === "terrain") {
-			remember();
-			if (e.shiftKey) ed.drag = {rect: [c.x, c.y]};
-			else if (e.altKey) { bucket(c.x, c.y); ed.drag = null; }
-			else { ed.drag = {paint: true}; paint(c.x, c.y); }
-		} else if (ed.tool === "spawn") {
-			if (c.x < 0 || c.y < 0 || c.x >= map.w || c.y >= map.h) return;
+		const t = ed.tool;
+		if (["brush", "erase", "scatter", "line", "rect", "ellipse", "bucket", "wall", "room", "door"].includes(t)) remember();
+		if (t === "brush" || t === "erase") { ed.drag = {paint: true}; strokeTo(c, t === "erase" ? FLOOR : ed.t); }
+		else if (t === "scatter") { ed.drag = {scatter: true, seen: new Set()}; scatterTo(c); }
+		else if (t === "line" || t === "rect" || t === "ellipse" || t === "room") ed.drag = {from: [c.x, c.y]};
+		else if (t === "wall") { ed.drag = ed.wallMode === "free" ? {wallFree: true} : {from: [c.x, c.y], free: e.shiftKey}; if (ed.wallMode === "free") wallStrokeTo(c); }
+		else if (t === "bucket") bucket(c.x, c.y, ed.t);
+		else if (t === "door") placeDoor(c);
+		else if (t === "pick") { const tt = tileAt(c.x, c.y); if (tt != null) { ed.t = tt; ed.tool = ed.prevPaint || "brush"; ed.folder = "paint"; toast(`Picked: ${(DTMap.TERRAIN.find(x => x[0] === tt) || [, tt])[1]}`); renderTools(); draw(); } }
+		else if (t === "spawn") {
+			if (!inside(c.x, c.y)) return;
 			remember();
 			const i = map.partySpawns.findIndex(([x, y]) => x === c.x && y === c.y);
 			if (i >= 0) map.partySpawns.splice(i, 1); else map.partySpawns.push([c.x, c.y]);
 			dirty = true; draw(); renderTools();
-		} else if (ed.tool === "prop") {
+		} else if (t === "prop") {
 			if (!ed.palette) { toast("Pick a picture on the right first"); return; }
 			remember();
-			const n = sizeOfAsset(ed.palette);
-			map.props.push({src: ed.palette, x: c.x, y: c.y, w: n, h: n, rot: 0});
+			const dm = dimsOf(ed.palette);
+			map.props.push({src: ed.palette, x: c.x, y: c.y, w: dm.w, h: dm.h, rot: 0});
 			ed.sel = map.props.length - 1; dirty = true; rebuild(); renderTools();
-		} else if (ed.tool === "select") {
+		} else if (t === "asset") {
+			if (!ed.asset) { toast("Pick a picture in the folders on the right first"); return; }
+			remember(); ed.drag = {asset: true}; assetDrop(c);
+		} else if (t === "select") {
 			const i = propAt(c.fx, c.fy); ed.sel = i;
 			if (i >= 0) { remember(); const p = map.props[i]; ed.drag = {move: true, dx: c.fx - p.x, dy: c.fy - p.y}; }
 			renderTools(); draw();
@@ -253,7 +417,11 @@
 		if (!ed.hover || ed.hover[0] !== nh[0] || ed.hover[1] !== nh[1]) { ed.hover = nh; draw(); }
 		if (!ed.drag) return;
 		if (ed.drag.pan) { view.ox = ed.drag.ox + e.clientX - ed.drag.x; view.oy = ed.drag.oy + e.clientY - ed.drag.y; draw(); return; }
-		if (ed.drag.paint) paint(c.x, c.y);
+		if (ed.drag.from && ed.tool === "wall") ed.drag.free = e.shiftKey;
+		if (ed.drag.paint) strokeTo(c, ed.tool === "erase" ? FLOOR : ed.t);
+		if (ed.drag.scatter) scatterTo(c);
+		if (ed.drag.wallFree) wallStrokeTo(c);
+		if (ed.drag.asset) assetStrokeTo(c);
 		if (ed.drag.move && ed.sel >= 0) {
 			const p = map.props[ed.sel]; const snap = e.altKey ? v => Math.round(v * 4) / 4 : Math.round;
 			const nx = snap(c.fx - ed.drag.dx); const ny = snap(c.fy - ed.drag.dy);
@@ -261,12 +429,20 @@
 		}
 	});
 	window.addEventListener("mouseup", e => {
-		if (ed.drag?.rect && map) { const c = cellOf(e); fillRect(ed.drag.rect, [c.x, c.y], ed.t); }
-		if (ed.drag && !ed.drag.pan) renderTools();
+		const d = ed.drag;
+		if (d?.from && map) {
+			const c = cellOf(e); const b = [c.x, c.y];
+			if (ed.tool === "line") lineOf(d.from, b, ed.t);
+			else if (ed.tool === "rect") fillRect(d.from, b, ed.t);
+			else if (ed.tool === "ellipse") fillEllipse(d.from, b, ed.t);
+			else if (ed.tool === "room") room(d.from, b);
+			else if (ed.tool === "wall") wallLine(d.from, wallEnd(d.from, c, e.shiftKey));
+		}
+		if (d && !d.pan) renderTools();
 		ed.drag = null; draw();
 	});
 	DTTouch.attach(cv, {view: () => view, redraw: () => draw(), oneFinger: "mouse", minS: 6, maxS: 120});
-	if (DTTouch.isTouch()) $("#hint").textContent = "One finger: paint · two fingers: pan and zoom";
+	if (DTTouch.isTouch()) $("#hint").textContent = "One finger: draw · two fingers: pan and zoom";
 	cv.addEventListener("wheel", e => {
 		e.preventDefault(); if (!map) return;
 		const r = cv.getBoundingClientRect(); const mx = e.clientX - r.left; const my = e.clientY - r.top;
@@ -278,16 +454,59 @@
 		if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
 		if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
 		if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
-		if (!map) return;
+		if (!map || e.ctrlKey || e.metaKey || e.altKey) return;
 		const p = map.props[ed.sel];
-		if (p && (e.key === "Delete" || e.key === "Backspace")) { remember(); map.props.splice(ed.sel, 1); ed.sel = -1; dirty = true; rebuild(); renderTools(); }
-		if (p && (e.key === "q" || e.key === "e")) { remember(); p.rot = ((p.rot || 0) + (e.key === "q" ? -1 : 1) * (e.shiftKey ? 15 : 90) + 360) % 360; dirty = true; rebuild(); }
-		if (p && (e.key === "+" || e.key === "=" || e.key === "-")) { remember(); const k = e.key === "-" ? -.5 : .5; p.w = Math.max(.5, p.w + k); p.h = Math.max(.5, p.h + k); dirty = true; rebuild(); renderTools(); }
-		const keys = {t: "terrain", p: "prop", v: "select", s: "spawn"};
-		if (keys[e.key] && !e.ctrlKey) { ed.tool = keys[e.key]; renderTools(); draw(); }
+		if (p && (e.key === "Delete" || e.key === "Backspace")) { remember(); map.props.splice(ed.sel, 1); ed.sel = -1; dirty = true; rebuild(); renderTools(); return; }
+		if (p && (e.key === "q" || e.key === "e")) { remember(); p.rot = ((p.rot || 0) + (e.key === "q" ? -1 : 1) * (e.shiftKey ? 15 : 90) + 360) % 360; dirty = true; rebuild(); return; }
+		if (p && (e.key === "+" || e.key === "=" || e.key === "-")) { remember(); const k = e.key === "-" ? -.5 : .5; p.w = Math.max(.5, p.w + k); p.h = Math.max(.5, p.h + k); dirty = true; rebuild(); renderTools(); return; }
+		if (e.key === "[" || e.key === "]") { ed.brush = Math.max(1, Math.min(4, ed.brush + (e.key === "]" ? 1 : -1))); renderTools(); draw(); return; }
+		const tool = TOOL_BY_KEY[e.key.toLowerCase()];
+		if (tool) setTool(tool);
 	});
 	window.addEventListener("resize", () => { resizeCanvas(); });
 	window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+	/* ---------------- tools, in folders ---------------- */
+
+	const FOLDERS = [
+		["build", "Structure", [
+			["wall", "Wall", "w", "A continuous wall, one square thick: drag a straight line (Shift: any angle). Freehand in the options."],
+			["room", "Room", "r", "Drag a rectangle: walls all around, floor inside"],
+			["door", "Door", "d", "One door per click, set into the wall under or next to the pointer. Click a door to remove it."],
+			["erase", "Eraser", "x", "Back to plain floor"]]],
+		["paint", "Paint", [
+			["brush", "Brush", "b", "Paint the chosen ground; the stroke never skips a square"],
+			["line", "Line", "l", "Drag a straight line of the chosen ground"],
+			["rect", "Rectangle", "u", "Drag a filled rectangle"],
+			["ellipse", "Ellipse", "o", "Drag a filled ellipse: ponds, clearings, round rooms"],
+			["bucket", "Fill", "f", "Fill the connected area of the same ground"],
+			["scatter", "Scatter", "k", "Sprinkle the chosen ground here and there: trees, brush, rubble"],
+			["pick", "Eyedropper", "i", "Take the ground of a square"]]],
+		["art", "Art", [
+			["asset", "Asset brush", "a", "Pictures from the art pack, by folder: click to place, drag to lay more"],
+			["prop", "Search", "p", "Find a picture by name"],
+			["select", "Move", "v", "Select, move, turn and resize pictures"]]],
+		["mark", "Markers", [
+			["spawn", "Party start", "s", "Where the heroes stand at the start"]]],
+	];
+	const TOOL_BY_KEY = Object.fromEntries(FOLDERS.flatMap(([, , list]) => list.map(([id, , key]) => [key, id])));
+	const folderOf = id => (FOLDERS.find(([, , list]) => list.some(x => x[0] === id)) || FOLDERS[0])[0];
+	const PAINTS = ["brush", "line", "rect", "ellipse", "bucket", "scatter"];
+	function setTool (id) {
+		if (PAINTS.includes(ed.tool)) ed.prevPaint = ed.tool;
+		ed.tool = id; ed.folder = folderOf(id); ed.drag = null;
+		if (id === "scatter" && !["x", "T", "r", "p", "c", "~", ","].includes(ed.t)) ed.t = map?.theme === "crypt" ? "r" : "x";
+		renderTools(); draw();
+	}
+
+	// the grounds, in folders too
+	const TERRAIN_FOLDERS = [
+		["Ground", [".", ",", "="]],
+		["Structure", ["#", "D", "s"]],
+		["Water", ["~", "W"]],
+		["Nature", ["x", "T", "p"]],
+		["Obstacles", ["r", "c"]],
+	];
 
 	/* ---------------- right panel ---------------- */
 
@@ -296,8 +515,9 @@
 	function swatch (t, theme) {
 		const k = t + theme; if (swatchCache[k]) return swatchCache[k];
 		const m = {w: 3, h: 3, tiles: [t + t + t, t + t + t, t + t + t]};
-		if (t === "T" || t === "p") m.tiles = [". .".replace(/ /g, "."), "." + t + ".", "..."];
+		if (t === "T" || t === "p") m.tiles = ["...", "." + t + ".", "..."];
 		if (t === "#") m.tiles = [".##", ".##", "..."];
+		if (t === "D") m.tiles = ["...", "#D#", "..."];
 		const c = DTMap.build(m, {theme, grid: false, T: 40});
 		const out = document.createElement("canvas"); out.width = 80; out.height = 80;
 		out.getContext("2d").drawImage(c, 20, 20, 80, 80, 0, 0, 80, 80);
@@ -309,9 +529,27 @@
 		renderTools();
 	}
 	let assetQ = "";
+	// the art pack's folders (Forgotten Adventures mapmaking packs and the like), opened one level at a time
+	const treeCache = new Map();
+	const GEN = "@props"; // the built-in props, drawn by the game: a folder of their own, with one subfolder per kind of place
+	function genTree (dir) {
+		const list = DTMap.propList();
+		if (dir === GEN) { const cats = [...new Set(list.map(p => p.cat))]; return {dir, folders: cats.map(c => ({name: c, path: `${GEN}/${c}`, count: list.filter(p => p.cat === c).length})), files: [], total: 0}; }
+		const cat = dir.slice(GEN.length + 1); const files = list.filter(p => p.cat === cat).map(p => ({url: p.src, name: p.name, thumb: DTMap.propThumb(p.src)}));
+		return {dir, folders: [], files, total: files.length};
+	}
+	async function loadTree (dir) {
+		if (dir === GEN || dir.startsWith(`${GEN}/`)) return genTree(dir);
+		if (!treeCache.has(dir)) treeCache.set(dir, fetch(`/api/assets/tree?dir=${encodeURIComponent(dir)}${dir ? "" : "&collapse=0"}`).then(r => r.json()).catch(() => ({folders: [], files: [], total: 0}))
+			// at the top, the built-in props come first
+			.then(tr => dir ? tr : {...tr, folders: [{name: "Behold props", path: GEN, count: DTMap.propList().length, gen: true}, ...tr.folders]}));
+		return treeCache.get(dir);
+	}
+	let tree = null; let treeDir = null;
+	// the server skips folders that only hold one subfolder: the path shown is the one it answered with
+	async function openDir (dir) { const tr = await loadTree(dir); tree = tr; ed.assetDir = treeDir = tr.dir || ""; renderTools(); }
+	const nice = s => s.replace(/^!+/, "").replace(/^(core|fa)_/i, "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
 
-	const TOOLS = [["terrain", "Terrain", "T", "Paint the ground, walls, water"], ["prop", "Pictures", "P", "Furniture, trees, rocks from the art pack"], ["select", "Move", "V", "Select, move, turn and resize pictures"], ["spawn", "Party start", "S", "Where the heroes stand at the start"]];
-	const setTool = id => { ed.tool = id; renderTools(); draw(); };
 	function renderBar () {
 		const bar = $("#bar");
 		if (!map) { fill(bar, h("div", {class: "me__title"}, h("span", {class: "me__crumb"}, "Maps"))); return; }
@@ -333,7 +571,11 @@
 	function renderToolbar () {
 		const tb = $("#toolbar");
 		if (!map) { tb.replaceChildren(); $("#zoom").replaceChildren(); return; }
-		fill(tb, TOOLS.map(([id, label, key, tip]) => h("button", {class: `me__tool ${ed.tool === id ? "on" : ""}`, title: `${tip} (key ${key})`, on: {click: () => setTool(id)}}, label, h("kbd", null, key))));
+		const cur = FOLDERS.find(f => f[0] === ed.folder) || FOLDERS[0];
+		fill(tb,
+			h("div", {class: "me__folders"}, FOLDERS.map(([id, name, list]) => h("button", {class: `me__folder ${ed.folder === id ? "on" : ""}`, title: list.map(x => x[1]).join(", "),
+				on: {click: () => { ed.folder = id; if (!list.some(x => x[0] === ed.tool)) setTool(list[0][0]); else renderTools(); }}}, name))),
+			h("div", {class: "me__toolrow"}, cur[2].map(([id, label, key, tip]) => h("button", {class: `me__tool ${ed.tool === id ? "on" : ""}`, title: `${tip} (key ${key.toUpperCase()})`, on: {click: () => setTool(id)}}, label, h("kbd", null, key.toUpperCase())))));
 		const z = k => { const r = cv.getBoundingClientRect(); const mx = r.width / 2, my = r.height / 2; const ns = Math.max(6, Math.min(120, view.s * k)); view.ox = mx - (mx - view.ox) * ns / view.s; view.oy = my - (my - view.oy) * ns / view.s; view.s = ns; draw(); };
 		fill($("#zoom"), h("button", {class: "iconbtn", title: "Zoom out", on: {click: () => z(1 / 1.25)}}, "−"), h("button", {class: "iconbtn", title: "Fit the map", on: {click: () => { fit(); draw(); }}}, "⤢"), h("button", {class: "iconbtn", title: "Zoom in", on: {click: () => z(1.25)}}, "+"));
 	}
@@ -342,31 +584,68 @@
 		const box = $("#tools");
 		if (!map) { fill(box, h("div", {class: "mpanel__empty"}, "Open or create a map to edit it.")); return; }
 		const p = map.props[ed.sel];
-		const head = (t, sub) => h("div", {class: "mpanel__head"}, h("h3", null, t), sub ? h("p", null, sub) : null);
-		const seg = (items, cur, on) => h("div", {class: "seg seg--full"}, items.map(([v, t]) => h("button", {class: cur === v ? "on" : "", on: {click: () => on(v)}}, t)));
-		fill(box,
-			ed.tool === "terrain" ? [head("Terrain", "Click or drag to paint · Shift+drag: a rectangle · Alt+click: fill an area"),
-				h("div", {class: "mfield"}, "Brush"), seg([[1, "1×1"], [2, "3×3"], [3, "5×5"]], ed.brush, v => { ed.brush = v; renderTools(); }),
-				h("div", {class: "tgrid"}, DTMap.TERRAIN.map(([t, name, rule]) => h("button", {class: `tcell ${ed.t === t ? "on" : ""}`, title: rule, on: {click: () => { ed.t = t; renderTools(); }}},
-					h("img", {src: swatch(t, map.theme), alt: ""}), h("b", null, name), h("small", null, rule))))] : null,
-			ed.tool === "prop" ? [head("Pictures", "Decoration only: what blocks or slows is the terrain under them. Pick one, then click the map."),
-				h("input", {class: "msearch", type: "search", placeholder: "Search: table, tree, barrel, statue…", value: assetQ, on: {input: e => { assetQ = e.target.value; clearTimeout(searchAssets.t); searchAssets.t = setTimeout(() => searchAssets(assetQ), 250); }}}),
-				h("div", {class: "mpics"}, assetResults.map(r => h("button", {class: `mpic ${ed.palette === r.url ? "on" : ""}`, title: r.name, on: {click: async () => { ed.palette = r.url; paletteImg = await DTMap.loadProp(r.url); renderTools(); }}}, h("img", {src: r.url, alt: ""})))),
-				!assetResults.length ? h("div", {class: "mpanel__note"}, assetQ.length >= 2 ? "Nothing found. Map packs (furniture, trees, rocks…) go in the assets folder, like the tokens." : "Write at least two letters to search the art pack.") : null] : null,
-			ed.tool === "spawn" ? [head("Party start", "Click squares to mark where the heroes stand when the fight begins; click again to remove."),
-				h("div", {class: "mstat"}, h("b", null, String(map.partySpawns.length)), h("span", null, map.partySpawns.length === 1 ? "square marked" : "squares marked")),
-				h("div", {class: "mpanel__note"}, "Without marks, the heroes start in the first free squares."),
-				map.partySpawns.length ? h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); map.partySpawns = []; dirty = true; draw(); renderTools(); }}}, "Clear the marks") : null] : null,
-			ed.tool === "select" || p ? [head(p ? "Selected picture" : "Move", p ? p.src.split("/").pop().replace(/\.[a-z]+$/i, "").replace(/_/g, " ") : "Click a picture on the map to select it."),
-				p ? [h("div", {class: "mrow2"},
-						h("label", {class: "mfield"}, "Width", h("input", {type: "number", step: .5, min: .5, value: p.w, on: {change: e => { remember(); p.w = Math.max(.5, Number(e.target.value) || 1); dirty = true; rebuild(); }}})),
-						h("label", {class: "mfield"}, "Height", h("input", {type: "number", step: .5, min: .5, value: p.h, on: {change: e => { remember(); p.h = Math.max(.5, Number(e.target.value) || 1); dirty = true; rebuild(); }}}))),
-					h("div", {class: "mbtns"},
-						h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); p.rot = ((p.rot || 0) + 270) % 360; dirty = true; rebuild(); }}}, "⟲ 90°"),
-						h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); p.rot = ((p.rot || 0) + 90) % 360; dirty = true; rebuild(); }}}, "⟳ 90°"),
-						h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); map.props.splice(ed.sel, 1); map.props.push(p); ed.sel = map.props.length - 1; dirty = true; rebuild(); }}}, "To front"),
-						h("button", {class: "mbtn mbtn--danger", on: {click: () => { remember(); map.props.splice(ed.sel, 1); ed.sel = -1; dirty = true; rebuild(); renderTools(); }}}, "Delete")),
-					h("div", {class: "mpanel__note"}, "Drag to move (Alt: free placement) · Q / E rotate · + / − size · Del delete")] : null] : null);
+		const t = ed.tool;
+		const tip = (FOLDERS.flatMap(f => f[2]).find(x => x[0] === t) || [])[3];
+		const head = (title, sub) => h("div", {class: "mpanel__head"}, h("h3", null, title), sub ? h("p", null, sub) : null);
+		const seg = (items, cur, on) => h("div", {class: "seg seg--full"}, items.map(([v, label]) => h("button", {class: cur === v ? "on" : "", on: {click: () => on(v)}}, label)));
+		const check = (label, val, on) => h("label", {class: "mcheck"}, h("input", {type: "checkbox", checked: val || null, on: {change: e => on(e.target.checked)}}), label);
+		const brushOpts = () => [
+			h("div", {class: "mfield"}, "Size  ([ and ])"), seg([[1, "1"], [2, "3"], [3, "5"], [4, "7"]], ed.brush, v => { ed.brush = v; renderTools(); }),
+			h("div", {class: "mfield"}, "Tip"), seg([["square", "Square"], ["round", "Round"]], ed.shape, v => { ed.shape = v; renderTools(); })];
+		const grounds = () => TERRAIN_FOLDERS.map(([name, letters]) => h("details", {class: "mfold", open: letters.includes(ed.t) || name === "Ground" ? true : null},
+			h("summary", null, name),
+			h("div", {class: "tgrid"}, letters.map(l => DTMap.TERRAIN.find(x => x[0] === l)).filter(Boolean).map(([l, name2, rule]) => h("button", {class: `tcell ${ed.t === l ? "on" : ""}`, title: rule, on: {click: () => { ed.t = l; renderTools(); }}},
+				h("img", {src: swatch(l, map.theme), alt: ""}), h("b", null, name2), h("small", null, rule))))));
+		let body = null;
+		if (["brush", "line", "rect", "ellipse", "bucket", "scatter"].includes(t)) body = [head((FOLDERS[1][2].find(x => x[0] === t) || [])[1], tip),
+			["brush", "line", "scatter"].includes(t) ? brushOpts() : null,
+			t === "scatter" ? [h("div", {class: "mfield"}, "Density"), seg([[.1, "Sparse"], [.25, "Some"], [.5, "Many"]], ed.density, v => { ed.density = v; renderTools(); }),
+				h("div", {class: "mpanel__note"}, "Walls and doors are never covered.")] : null,
+			grounds()];
+		else if (t === "pick") body = [head("Eyedropper", "Click a square: its ground becomes the brush's, and the last paint tool comes back.")];
+		else if (t === "wall") body = [head("Wall", "Built one square thick and without gaps, also across corners; doors already in it stay."),
+			h("div", {class: "mfield"}, "Mode"), seg([["straight", "Straight line"], ["free", "Freehand"]], ed.wallMode, v => { ed.wallMode = v; renderTools(); }),
+			h("div", {class: "mpanel__note"}, ed.wallMode === "straight" ? "Drag from one end to the other: the wall follows the longer side. Hold Shift for any angle." : "Drag: every square you cross becomes wall, joined without diagonal gaps.")];
+		else if (t === "room") body = [head("Room", tip), check("Floor inside", ed.roomFloor, v => { ed.roomFloor = v; }),
+			h("div", {class: "mpanel__note"}, "Then add the doors with the Door tool.")];
+		else if (t === "door") body = [head("Door", "One click, one door. It goes into the wall under the pointer or the nearest one, turned along it."),
+			h("div", {class: "mpanel__note"}, "Green: a door fits here. Click a door again to remove it (it becomes wall again).")];
+		else if (t === "erase") body = [head("Eraser", tip), brushOpts()];
+		else if (t === "asset") {
+			const parts = ed.assetDir ? ed.assetDir.split("/") : [];
+			if (!tree || treeDir !== ed.assetDir) openDir(ed.assetDir);
+			body = [head("Asset brush", "Pick a picture, then click the map. Drag to lay more of it."),
+				h("div", {class: "mcrumbs"}, h("button", {class: "mcrumb", on: {click: () => openDir("")}}, "Art pack"),
+					parts.map((name, i) => [h("span", null, "/"), h("button", {class: "mcrumb", on: {click: () => openDir(parts.slice(0, i + 1).join("/"))}}, name === GEN ? "Behold props" : nice(name))])),
+				!tree ? h("div", {class: "mpanel__note"}, "Loading…") : [
+					tree.folders.length ? h("div", {class: "mdirs"}, tree.folders.map(f => h("button", {class: "mdir", on: {click: () => openDir(f.path)}}, h("b", null, nice(f.name)), h("small", null, `${f.count}`)))) : null,
+					tree.files.length ? h("div", {class: "mpics"}, tree.files.map(f => h("button", {class: `mpic ${ed.asset === f.url ? "on" : ""}`, title: nice(f.name), on: {click: async () => { ed.asset = f.url; paletteImg = await DTMap.loadProp(f.url); renderTools(); }}}, h("img", {src: f.thumb || f.url, alt: "", loading: "lazy"})))) : null,
+					tree.total > tree.files.length ? h("div", {class: "mpanel__note"}, `First ${tree.files.length} of ${tree.total}: open a subfolder to see the others.`) : null,
+					tree.folders.length === 1 && tree.folders[0].gen ? h("div", {class: "mpanel__note"}, "No map art of your own yet: put the Forgotten Adventures mapmaking packs (or others) in the assets folder, their folders show up here next to the built-in props.") : null],
+				h("div", {class: "mfield"}, "Spacing while dragging"), seg([[1, "1"], [2, "2"], [3, "3"], [5, "5"]], ed.assetGap, v => { ed.assetGap = v; renderTools(); }),
+				check("Random rotation", ed.assetRot, v => { ed.assetRot = v; }),
+				check("Random size (±20%)", !!ed.assetJitter, v => { ed.assetJitter = v ? .2 : 0; }),
+				check("Snap to the squares", ed.assetSnap, v => { ed.assetSnap = v; })];
+		}
+		else if (t === "prop") body = [head("Search pictures", "Decoration only: what blocks or slows is the terrain under them. Pick one, then click the map."),
+			h("input", {class: "msearch", type: "search", placeholder: "Search: table, tree, barrel, statue…", value: assetQ, on: {input: e => { assetQ = e.target.value; clearTimeout(searchAssets.t); searchAssets.t = setTimeout(() => searchAssets(assetQ), 250); }}}),
+			h("div", {class: "mpics"}, assetResults.map(r => h("button", {class: `mpic ${ed.palette === r.url ? "on" : ""}`, title: r.name, on: {click: async () => { ed.palette = r.url; paletteImg = await DTMap.loadProp(r.url); renderTools(); }}}, h("img", {src: r.url, alt: ""})))),
+			!assetResults.length ? h("div", {class: "mpanel__note"}, assetQ.length >= 2 ? "Nothing found. Map packs (furniture, trees, rocks…) go in the assets folder, like the tokens." : "Write at least two letters to search the art pack.") : null];
+		else if (t === "spawn") body = [head("Party start", "Click squares to mark where the heroes stand when the fight begins; click again to remove."),
+			h("div", {class: "mstat"}, h("b", null, String(map.partySpawns.length)), h("span", null, map.partySpawns.length === 1 ? "square marked" : "squares marked")),
+			h("div", {class: "mpanel__note"}, "Without marks, the heroes start in the first free squares."),
+			map.partySpawns.length ? h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); map.partySpawns = []; dirty = true; draw(); renderTools(); }}}, "Clear the marks") : null];
+		const selBox = t === "select" || p ? [head(p ? "Selected picture" : "Move", p ? p.src.split("/").pop().replace(/\.[a-z]+$/i, "").replace(/_/g, " ") : "Click a picture on the map to select it."),
+			p ? [h("div", {class: "mrow2"},
+					h("label", {class: "mfield"}, "Width", h("input", {type: "number", step: .5, min: .5, value: p.w, on: {change: e => { remember(); p.w = Math.max(.5, Number(e.target.value) || 1); dirty = true; rebuild(); }}})),
+					h("label", {class: "mfield"}, "Height", h("input", {type: "number", step: .5, min: .5, value: p.h, on: {change: e => { remember(); p.h = Math.max(.5, Number(e.target.value) || 1); dirty = true; rebuild(); }}}))),
+				h("div", {class: "mbtns"},
+					h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); p.rot = ((p.rot || 0) + 270) % 360; dirty = true; rebuild(); }}}, "⟲ 90°"),
+					h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); p.rot = ((p.rot || 0) + 90) % 360; dirty = true; rebuild(); }}}, "⟳ 90°"),
+					h("button", {class: "mbtn mbtn--ghost", on: {click: () => { remember(); map.props.splice(ed.sel, 1); map.props.push(p); ed.sel = map.props.length - 1; dirty = true; rebuild(); }}}, "To front"),
+					h("button", {class: "mbtn mbtn--danger", on: {click: () => { remember(); map.props.splice(ed.sel, 1); ed.sel = -1; dirty = true; rebuild(); renderTools(); }}}, "Delete")),
+				h("div", {class: "mpanel__note"}, "Drag to move (Alt: free placement) · Q / E rotate · + / − size · Del delete")] : null] : null;
+		fill(box, body, selBox);
 	}
 
 	/* ---------------- start ---------------- */
